@@ -56,12 +56,7 @@ pub fn validate(input: &ServerInput) -> AppResult<()> {
             "Port 1-65535 aralığında olmalı".into(),
         ));
     }
-    if input.auth_type == AuthType::Key && input.key_path.as_deref().unwrap_or("").trim().is_empty()
-    {
-        return Err(AppError::Validation(
-            "Anahtar kimlik doğrulaması için anahtar dosyası gerekli".into(),
-        ));
-    }
+    // An empty key path is allowed for key auth: the default ~/.ssh identities are tried.
     Ok(())
 }
 

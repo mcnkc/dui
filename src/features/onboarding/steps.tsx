@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   CircleDashed,
+  FolderInput,
   FolderTree,
   KeyRound,
   ShieldCheck,
@@ -9,14 +10,20 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Select, Switch } from "@/components/ui";
-import { ServerFields, testServer } from "@/features/servers/ServerFormDialog";
+import {
+  ImportList,
+  ServerFields,
+  applyImport,
+  loadSshConfig,
+  testServer,
+} from "@/features/servers/ServerFormDialog";
 import { connectWithVerification } from "@/features/servers/useConnect";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/ipc";
 import { aiApi } from "@/services/ai";
 import { serversApi } from "@/services/servers";
 import { toast } from "@/stores/toast";
-import type { AiMode } from "@/types";
+import type { AiMode, ImportedHost } from "@/types";
 import type { WizardState } from "./OnboardingWizard";
 
 type StepProps = { st: WizardState; update: (p: Partial<WizardState>) => void };
@@ -58,6 +65,7 @@ export function ServerStep({ st, update }: StepProps) {
   const [testing, setTesting] = useState(false);
   const [latency, setLatency] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [imports, setImports] = useState<ImportedHost[] | null>(null);
   const test = async () => {
     setTesting(true);
     try {
@@ -86,9 +94,26 @@ export function ServerStep({ st, update }: StepProps) {
   return (
     <>
       <h1 className="title">İlk sunucunuzu ekleyin</h1>
-      <p className="sub mb-5">
+      <p className="sub mb-3">
         Parola veya özel anahtar kullanabilirsiniz. Ana makine parmak izi ilk bağlantıda size gösterilir.
       </p>
+      {!st.saved && (
+        <div className="mb-4">
+          <Button icon={<FolderInput />} onClick={async () => setImports(await loadSshConfig())}>
+            SSH config'den al
+          </Button>
+        </div>
+      )}
+      {imports && (
+        <ImportList
+          hosts={imports}
+          onPick={(h) => {
+            update({ server: applyImport(st.server, h) });
+            setLatency(null);
+            setImports(null);
+          }}
+        />
+      )}
       <ServerFields
         value={st.server}
         onChange={(server) => {

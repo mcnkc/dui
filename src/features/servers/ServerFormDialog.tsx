@@ -19,7 +19,7 @@ export const EMPTY_SERVER: ServerInput = {
   port: 22,
   username: "root",
   authType: "key",
-  keyPath: "~/.ssh/id_ed25519",
+  keyPath: "",
   groupName: null,
   tags: [],
   favorite: false,
@@ -63,6 +63,46 @@ export async function testServer(input: ServerInput, existingId?: string): Promi
     }
   }
   throw new Error("Bağlantı testi tamamlanamadı");
+}
+
+/** Fill a form from an imported ~/.ssh/config host. Without an IdentityFile the key path is
+ *  left empty so the default ~/.ssh identities are tried, as OpenSSH does. */
+export function applyImport(form: ServerInput, h: ImportedHost): ServerInput {
+  return {
+    ...form,
+    name: h.alias,
+    host: h.host,
+    port: h.port,
+    username: h.user ?? form.username,
+    authType: "key",
+    keyPath: h.identityFile ?? "",
+  };
+}
+
+export function ImportList({ hosts, onPick }: { hosts: ImportedHost[]; onPick: (h: ImportedHost) => void }) {
+  return (
+    <div className="card mb-4 !p-2">
+      {hosts.length === 0 && <div className="p-2 text-t3">~/.ssh/config içinde ana makine bulunamadı.</div>}
+      {hosts.map((h) => (
+        <button key={h.alias} className="row w-full !m-0" onClick={() => onPick(h)}>
+          <span>{h.alias}</span>
+          <span className="t mono">
+            {h.user ? `${h.user}@` : ""}
+            {h.host}:{h.port}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export async function loadSshConfig(): Promise<ImportedHost[] | null> {
+  try {
+    return await serversApi.importPreview();
+  } catch (e) {
+    toast.err("~/.ssh/config okunamadı", errorMessage(e));
+    return null;
+  }
 }
 
 export function ServerFields({
@@ -140,6 +180,7 @@ export function ServerFields({
             <Input
               className="mono"
               value={value.keyPath ?? ""}
+              placeholder="boş: ~/.ssh/id_ed25519, id_ecdsa, id_rsa denenir"
               onChange={(e) => set("keyPath", e.target.value)}
             />
             <Button icon={<FileKey />} onClick={pickKey}>
@@ -270,13 +311,7 @@ export function ServerFormDialog() {
     }
   };
 
-  const loadImports = async () => {
-    try {
-      setImports(await serversApi.importPreview());
-    } catch (e) {
-      toast.err("~/.ssh/config okunamadı", errorMessage(e));
-    }
-  };
+  const loadImports = async () => setImports(await loadSshConfig());
 
   return (
     <Dialog
@@ -316,35 +351,13 @@ export function ServerFormDialog() {
       }
     >
       {imports && (
-        <div className="card mb-4 !p-2">
-          {imports.length === 0 && (
-            <div className="p-2 text-t3">~/.ssh/config içinde ana makine bulunamadı.</div>
-          )}
-          {imports.map((h) => (
-            <button
-              key={h.alias}
-              className="row w-full !m-0"
-              onClick={() => {
-                setForm({
-                  ...form,
-                  name: h.alias,
-                  host: h.host,
-                  port: h.port,
-                  username: h.user ?? form.username,
-                  authType: h.identityFile ? "key" : form.authType,
-                  keyPath: h.identityFile ?? form.keyPath,
-                });
-                setImports(null);
-              }}
-            >
-              <span>{h.alias}</span>
-              <span className="t mono">
-                {h.user ? `${h.user}@` : ""}
-                {h.host}:{h.port}
-              </span>
-            </button>
-          ))}
-        </div>
+        <ImportList
+          hosts={imports}
+          onPick={(h) => {
+            setForm(applyImport(form, h));
+            setImports(null);
+          }}
+        />
       )}
       <ServerFields
         value={form}

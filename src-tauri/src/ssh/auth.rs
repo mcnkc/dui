@@ -19,20 +19,47 @@ pub async fn authenticate(
             handle.authenticate_password(user, pw).await?.success()
         }
         AuthType::Key => {
-            let path = profile
+            let pass = secret.filter(|s| !s.is_empty());
+            match profile
                 .key_path
                 .as_deref()
-                .ok_or_else(|| AppError::AuthFailed("anahtar dosyası yok".into()))?;
-            let path = expand_home(path);
-            let key = russh::keys::load_secret_key(&path, secret.filter(|s| !s.is_empty()))
-                .map_err(|e| {
-                    AppError::AuthFailed(format!("anahtar okunamadı ({}): {e}", path.display()))
-                })?;
-            let hash = handle.best_supported_rsa_hash().await?.flatten();
-            handle
-                .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
-                .await?
-                .success()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+            {
+                Some(p) => {
+                    let path = expand_home(p);
+                    let key = russh::keys::load_secret_key(&path, pass).map_err(|e| {
+                        AppError::AuthFailed(format!("anahtar okunamadı ({}): {e}", path.display()))
+                    })?;
+                    try_key(handle, &user, key).await?
+                }
+                // No key file chosen: try the default identities, like OpenSSH does.
+                None => {
+                    let mut tried = false;
+                    let mut ok = false;
+                    for name in DEFAULT_KEYS {
+                        let path = expand_home(&format!("~/.ssh/{name}"));
+                        if !path.is_file() {
+                            continue;
+                        }
+                        let Ok(key) = russh::keys::load_secret_key(&path, pass) else {
+                            continue;
+                        };
+                        tried = true;
+                        if try_key(handle, &user, key).await? {
+                            ok = true;
+                            break;
+                        }
+                    }
+                    if !tried {
+                        return Err(AppError::AuthFailed(
+                            "~/.ssh altında okunabilir varsayılan anahtar yok (id_ed25519, id_ecdsa, id_rsa)"
+                                .into(),
+                        ));
+                    }
+                    ok
+                }
+            }
         }
         AuthType::Agent => agent_auth(handle, &user).await?,
     };
@@ -43,6 +70,21 @@ pub async fn authenticate(
             "sunucu kimlik bilgilerini reddetti".into(),
         ))
     }
+}
+
+/// Identities tried, in OpenSSH order, when a key-auth profile has no key file.
+const DEFAULT_KEYS: [&str; 3] = ["id_ed25519", "id_ecdsa", "id_rsa"];
+
+async fn try_key(
+    handle: &mut Handle<ClientHandler>,
+    user: &str,
+    key: russh::keys::PrivateKey,
+) -> AppResult<bool> {
+    let hash = handle.best_supported_rsa_hash().await?.flatten();
+    Ok(handle
+        .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
+        .await?
+        .success())
 }
 
 pub fn expand_home(p: &str) -> std::path::PathBuf {

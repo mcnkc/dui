@@ -1,7 +1,7 @@
 //! Read-only smoke test against a real Linux server. Ignored by default; run with:
 //!
 //! ```text
-//! DUI_REAL_HOST=1.2.3.4 DUI_REAL_USER=root DUI_REAL_KEY=~/.ssh/id_ed25519 \
+//! DUI_REAL_HOST=1.2.3.4 DUI_REAL_USER=root DUI_REAL_KEY=~/.ssh/id_rsa \
 //!   cargo test --test real_server -- --ignored --nocapture
 //! ```
 //!
@@ -44,7 +44,8 @@ fn short<T: std::fmt::Debug>(v: &T) -> String {
 async fn real_server_read_only() {
     let host = env("DUI_REAL_HOST").expect("DUI_REAL_HOST");
     let user = env("DUI_REAL_USER").unwrap_or_else(|| "root".into());
-    let key = env("DUI_REAL_KEY").unwrap_or_else(|| "~/.ssh/id_ed25519".into());
+    // Unset: key path left empty, so the default ~/.ssh identities are tried.
+    let key = env("DUI_REAL_KEY");
 
     let db = Arc::new(Db::open_in_memory().unwrap());
     let emitter: SharedEmitter = Arc::new(NoopEmitter);
@@ -55,7 +56,7 @@ async fn real_server_read_only() {
         port: 22,
         username: user,
         auth_type: AuthType::Key,
-        key_path: Some(key),
+        key_path: key,
         group_name: None,
         tags: vec![],
         favorite: false,
