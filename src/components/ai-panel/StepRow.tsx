@@ -5,17 +5,56 @@ import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/ipc";
 import { aiApi } from "@/services/ai";
 import { toast } from "@/stores/toast";
-import type { StepView } from "@/types";
+import type { StepReview, StepView } from "@/types";
 
 const ICON: Record<string, { cls: string; icon: React.ReactNode }> = {
   done: { cls: "done", icon: <Check /> },
   running: { cls: "run", icon: <Loader2 /> },
+  reviewing: { cls: "run", icon: <Loader2 /> },
   awaiting: { cls: "wait", icon: <Clock /> },
   pending: { cls: "", icon: <Circle /> },
   denied: { cls: "", icon: <Minus /> },
   blocked: { cls: "err", icon: <ShieldX /> },
   error: { cls: "err", icon: <X /> },
 };
+
+/** Score, verdict and the reviewer's explanation of why a step looks risky. */
+export function ReviewNote({ review, compact }: { review: StepReview; compact?: boolean }) {
+  const tone = review.failed
+    ? "warn"
+    : review.verdict === "dangerous" || review.score <= 30
+      ? "err"
+      : review.verdict === "caution" || review.score < 70
+        ? "warn"
+        : "ok";
+  const label = review.failed
+    ? "İnceleme yapılamadı"
+    : review.verdict === "dangerous"
+      ? "Tehlikeli olabilir"
+      : review.verdict === "caution"
+        ? "Dikkat"
+        : "Güvenli görünüyor";
+  return (
+    <div className={cn("mt-1.5 rounded-lg border px-2.5 py-2 text-[12px]", `review-${tone}`)}>
+      <div className="flex items-center gap-2">
+        <span className={cn("badge", tone)}>{label}</span>
+        {!review.failed && (
+          <span className="mono text-t2">
+            güvenlik puanı <b className="text-t1">{review.score}</b>/100
+          </span>
+        )}
+      </div>
+      <div className="mt-1 text-t2">{review.summary}</div>
+      {!compact && review.concerns.length > 0 && (
+        <ul className="m-0 mt-1 pl-4 text-t2">
+          {review.concerns.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export function StepRow({ step }: { step: StepView }) {
   const ic = ICON[step.status] ?? ICON.pending;
@@ -30,6 +69,12 @@ export function StepRow({ step }: { step: StepView }) {
             {step.result}
           </code>
         )}
+        {step.status === "reviewing" && <code>Bağımsız güvenlik incelemesi yapılıyor…</code>}
+        {step.review &&
+          step.status !== "awaiting" &&
+          (step.review.verdict !== "safe" || step.review.failed) && (
+            <ReviewNote review={step.review} compact />
+          )}
         {step.status === "denied" && <code>Reddedildi · hiçbir şey değişmedi</code>}
         {step.status === "blocked" && (
           <code className="!text-err">DUI güvenlik nedeniyle engelledi: {step.reasons.join(", ")}</code>
@@ -69,6 +114,7 @@ export function ApprovalCard({ step, serverName }: { step: StepView; serverName:
         <b className="font-medium text-t1">{serverName}</b>
       </p>
       <div className="cmd mono">{step.tool === "execute_command" ? `$ ${step.preview}` : step.preview}</div>
+      {step.review && <ReviewNote review={step.review} />}
       {critical && (
         <div className="mt-2">
           <div className="label">

@@ -4,6 +4,7 @@
 pub mod gemini;
 pub mod permissions;
 pub mod provider;
+pub mod review;
 pub mod tools;
 
 use crate::core::audit::{self, Audit};
@@ -57,6 +58,8 @@ pub struct StepView {
     pub status: String,
     pub decision: Option<Decision>,
     pub result: Option<String>,
+    /// Independent safety review, when one ran for this step.
+    pub review: Option<review::Review>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,7 +68,7 @@ pub enum TranscriptItem {
     User { text: String },
     Assistant { text: String },
     Plan { title: String, steps: Vec<String> },
-    Step { step: StepView },
+    Step { step: Box<StepView> },
 }
 
 pub struct AiService {
@@ -349,7 +352,16 @@ impl AiService {
             let mut responses = Vec::new();
             for call in &turn.calls {
                 let resp = self
-                    .handle_call(cid, server_id, &profile.name, mode, call, cancel)
+                    .handle_call(
+                        cid,
+                        server_id,
+                        &profile.name,
+                        mode,
+                        call,
+                        text,
+                        &provider,
+                        cancel,
+                    )
                     .await;
                 responses.push((call.id.clone(), call.name.clone(), resp));
                 if cancel.is_cancelled() {
@@ -367,6 +379,7 @@ impl AiService {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn handle_call(
         &self,
         cid: &str,
@@ -374,6 +387,8 @@ impl AiService {
         server_name: &str,
         mode: AiMode,
         call: &provider::FunctionCall,
+        user_request: &str,
+        gemini: &gemini::Gemini,
         cancel: &CancellationToken,
     ) -> Value {
         if call.name == "propose_plan" {
@@ -396,7 +411,7 @@ impl AiService {
             Ok(p) => p,
             Err(e) => return json!({ "error": e.to_string() }),
         };
-        let decision = permissions::decide(mode, plan.risk);
+        let mut decision = permissions::decide(mode, plan.risk);
         let mut view = StepView {
             id: id.clone(),
             tool: call.name.clone(),
@@ -407,14 +422,41 @@ impl AiService {
             status: "pending".into(),
             decision: Some(decision),
             result: None,
+            review: None,
         };
-        let meta = |v: &StepView| json!({ "id": v.id, "tool": v.tool, "title": v.title, "preview": v.preview, "risk": v.risk, "reasons": v.reasons, "status": v.status, "result": v.result });
+        let meta = |v: &StepView| json!({ "id": v.id, "tool": v.tool, "title": v.title, "preview": v.preview, "risk": v.risk, "reasons": v.reasons, "status": v.status, "result": v.result, "review": v.review });
 
         if decision == Decision::Block {
             view.status = "blocked".into();
             self.emit(cid, json!({ "type": "step", "step": view }));
             self.audit_ai(server_id, &plan.title, &plan.preview, "blocked");
             return json!({ "error": format!("DUI bu işlemi güvenlik nedeniyle engelledi: {}", plan.reasons.join(", ")), "_dui": meta(&view) });
+        }
+        // Second opinion from a separate, stateless model call. It can only raise the bar.
+        let (review_on, threshold) = self.review_settings();
+        if review_on && decision != Decision::Manual && review::should_review(&call.name) {
+            view.status = "reviewing".into();
+            self.emit(cid, json!({ "type": "step", "step": view }));
+            let prompt = review::prompt(
+                user_request,
+                &call.name,
+                &plan.preview,
+                &call.args,
+                plan.risk,
+                &plan.reasons,
+                server_name,
+            );
+            let r = tokio::select! {
+                r = review::run(gemini, &prompt) => r,
+                _ = cancel.cancelled() => {
+                    view.status = "denied".into();
+                    self.emit(cid, json!({ "type": "step", "step": view }));
+                    return json!({ "denied": true, "message": "İptal edildi.", "_dui": meta(&view) });
+                }
+            };
+            decision = review::escalate(decision, &r, threshold);
+            view.decision = Some(decision);
+            view.review = Some(r);
         }
         if decision != Decision::Auto {
             view.status = "awaiting".into();
@@ -505,6 +547,20 @@ impl AiService {
         }
     }
 
+    /// (enabled, threshold) from settings `ai.review.enabled` / `ai.review.threshold`.
+    fn review_settings(&self) -> (bool, u8) {
+        use crate::database::repo::settings;
+        let get = |k: &str| self.db.with(|c| settings::get(c, k)).ok().flatten();
+        let enabled = get("ai.review.enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let threshold = get("ai.review.threshold")
+            .and_then(|v| v.as_u64())
+            .map(|n| n.min(100) as u8)
+            .unwrap_or(review::DEFAULT_THRESHOLD);
+        (enabled, threshold)
+    }
+
     fn audit_ai(&self, server_id: &str, title: &str, preview: &str, status: &str) {
         let detail: String = preview.chars().take(500).collect();
         audit::record(
@@ -591,7 +647,9 @@ pub fn build_transcript(msgs: &[(String, Value)]) -> Vec<TranscriptItem> {
                         {
                             step.status = "error".into();
                         }
-                        out.push(TranscriptItem::Step { step: step.into() });
+                        out.push(TranscriptItem::Step {
+                            step: Box::new(step.into()),
+                        });
                     }
                 }
             } else {
@@ -634,6 +692,8 @@ struct StepViewDe {
     reasons: Vec<String>,
     status: String,
     result: Option<String>,
+    #[serde(default)]
+    review: Option<review::Review>,
 }
 
 impl From<StepViewDe> for StepView {
@@ -648,6 +708,7 @@ impl From<StepViewDe> for StepView {
             status: s.status,
             decision: None,
             result: s.result,
+            review: s.review,
         }
     }
 }

@@ -76,6 +76,68 @@ impl Gemini {
     }
 }
 
+impl Gemini {
+    /// One stateless request whose answer must match `schema` (structured JSON output).
+    /// No tools, no history: used for the independent safety review.
+    pub async fn generate_json(
+        &self,
+        system: &str,
+        prompt: &str,
+        schema: Value,
+    ) -> AppResult<Value> {
+        use std::sync::atomic::Ordering;
+        let mut body = json!({
+            "systemInstruction": { "parts": [{ "text": system }] },
+            "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
+            "generationConfig": {
+                "temperature": 0,
+                "responseMimeType": "application/json",
+                "responseSchema": schema
+            }
+        });
+        if !NO_THINKING_CONFIG.load(Ordering::Relaxed) {
+            body["generationConfig"]["thinkingConfig"] = json!({ "thinkingLevel": "minimal" });
+        }
+        let url = format!("{BASE}/models/{}:generateContent", self.model);
+        for attempt in 0..3 {
+            let res = self
+                .client
+                .post(&url)
+                .header("x-goog-api-key", &self.api_key)
+                .timeout(Duration::from_secs(30))
+                .json(&body)
+                .send()
+                .await?;
+            let status = res.status();
+            let v: Value = res.json().await.unwrap_or(Value::Null);
+            if status.as_u16() == 400 && body["generationConfig"].get("thinkingConfig").is_some() {
+                NO_THINKING_CONFIG.store(true, Ordering::Relaxed);
+                if let Some(g) = body["generationConfig"].as_object_mut() {
+                    g.remove("thinkingConfig");
+                }
+                continue;
+            }
+            if (status.as_u16() == 429 || status.as_u16() >= 500) && attempt < 2 {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+                continue;
+            }
+            if !status.is_success() {
+                let msg = v["error"]["message"].as_str().unwrap_or("bilinmeyen hata");
+                return Err(AppError::Ai(format!("Gemini {}: {msg}", status.as_u16())));
+            }
+            let text: String = v["candidates"][0]["content"]["parts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p["text"].as_str())
+                .collect();
+            return serde_json::from_str(&text)
+                .map_err(|e| AppError::Ai(format!("inceleme yanıtı çözümlenemedi: {e}")));
+        }
+        Err(AppError::Ai("inceleme isteği tamamlanamadı".into()))
+    }
+}
+
 impl AiProvider for Gemini {
     async fn generate(
         &self,

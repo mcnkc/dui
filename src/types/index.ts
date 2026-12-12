@@ -451,7 +451,19 @@ export type DeployEvent =
   | { type: "finished"; runId: string; deploymentId: string; status: string };
 
 // ---------- AI ----------
-export type StepStatus = "pending" | "awaiting" | "running" | "done" | "error" | "denied" | "blocked";
+export type StepStatus =
+  "pending" | "reviewing" | "awaiting" | "running" | "done" | "error" | "denied" | "blocked";
+
+/** Independent second-model safety review of an AI step. */
+export interface StepReview {
+  /** 0 = certainly harmful, 100 = clearly safe and matches the request. */
+  score: number;
+  verdict: "safe" | "caution" | "dangerous";
+  summary: string;
+  concerns: string[];
+  /** The review could not run; the step was sent for approval instead. */
+  failed: boolean;
+}
 export type Decision = "auto" | "approve" | "confirm" | "manual" | "block";
 
 export interface StepView {
@@ -464,6 +476,7 @@ export interface StepView {
   status: StepStatus;
   decision: Decision | null;
   result: string | null;
+  review?: StepReview | null;
 }
 
 export type TranscriptItem =

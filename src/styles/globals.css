@@ -1031,6 +1031,19 @@
   .badge.ac {
     color: var(--ac);
   }
+  /* Safety review note under an AI step */
+  .review-ok {
+    border-color: var(--ln);
+    background: var(--s1);
+  }
+  .review-warn {
+    border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+    background: color-mix(in srgb, var(--warn) 7%, transparent);
+  }
+  .review-err {
+    border-color: color-mix(in srgb, var(--err) 40%, transparent);
+    background: color-mix(in srgb, var(--err) 8%, transparent);
+  }
   .tbl {
     width: 100%;
     border-collapse: collapse;

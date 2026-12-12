@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, KeyRound, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Button, Input, Select } from "@/components/ui";
+import { Button, Input, Select, Switch } from "@/components/ui";
 import { errorMessage, inTauri } from "@/lib/ipc";
 import { aiApi } from "@/services/ai";
 import { confirm } from "@/stores/confirm";
@@ -108,6 +108,39 @@ export function AiSection() {
               <option value="ask">Her işlemden önce sor</option>
               <option value="smart">Akıllı onay</option>
               <option value="manual">Elle yürütme</option>
+            </Select>
+          </SettingRow>
+        </div>
+      </Section>
+      <Section
+        title="Bağımsız güvenlik incelemesi"
+        sub="AI bir işlem önerdiğinde, konuşmayı ve okunan dosyaları görmeyen ayrı bir model çağrısı işlemi 0–100 arası puanlar. İnceleme yalnızca korumayı artırır: otomatik çalışacak bir işlemi onaya, şüpheli bir işlemi sunucu adıyla onaya çevirir; hiçbir işlemin onayını kaldırmaz. İnceleme yapılamazsa işlem onaya düşer."
+      >
+        <div className="card !py-1">
+          <SettingRow
+            label="İncelemeyi kullan"
+            hint="Salt okunur sabit araçlar (listeleme, durum, loglar) incelenmez"
+          >
+            <Switch
+              label="İncelemeyi kullan"
+              checked={get("ai.review.enabled", true)}
+              onCheckedChange={(v) => set("ai.review.enabled", v)}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Onay eşiği"
+            hint="Bu puanın altındaki işlemler her kipte onay ister; 30 ve altı sunucu adıyla onaylanır"
+          >
+            <Select
+              className="w-52"
+              value={get("ai.review.threshold", 70)}
+              onChange={(e) => set("ai.review.threshold", Number(e.target.value))}
+            >
+              {[50, 60, 70, 80, 90].map((n) => (
+                <option key={n} value={n}>
+                  {n} puanın altı{n === 70 ? " (önerilen)" : ""}
+                </option>
+              ))}
             </Select>
           </SettingRow>
         </div>
