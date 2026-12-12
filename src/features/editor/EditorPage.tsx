@@ -12,6 +12,7 @@ import { ConflictDialog, type ConflictState } from "./ConflictDialog";
 import { acknowledgeRemote, askAiAboutTab, formatJson, reloadTab, saveTab } from "./editorActions";
 import { isDirty, openInEditor, useEditor, type EditorTab } from "./editorStore";
 import { EditorTabs } from "./EditorTabs";
+import { useFiles } from "@/features/files/filesStore";
 import { EditorToolbar } from "./EditorToolbar";
 import { DUI_THEME, EDITOR_OPTIONS, monaco } from "./monacoSetup";
 import { useAutosave, useRemoteWatch } from "./useEditorWatchers";
@@ -135,6 +136,13 @@ export default function EditorPage() {
     void openInEditor(activeServerId, path.startsWith("/") ? path : `/${path}`);
   };
 
+  const openDir = (dir: string) => {
+    const sid = tab?.serverId ?? activeServerId;
+    if (!sid) return;
+    useFiles.getState().setPath(sid, dir);
+    useUi.getState().go("files");
+  };
+
   const conflictTab = conflict ? tabs.find((t) => t.id === conflict.tabId) : undefined;
 
   return (
@@ -142,7 +150,9 @@ export default function EditorPage() {
       <EditorToolbar
         tab={tab}
         saving={saving}
+        serverId={tab?.serverId ?? activeServerId}
         onQuickOpen={quickOpen}
+        onOpenDir={openDir}
         onSave={save}
         onFormat={format}
         onReload={() => reload()}

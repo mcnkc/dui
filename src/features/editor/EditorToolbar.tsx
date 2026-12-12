@@ -1,20 +1,32 @@
-import { FolderOpen, RotateCcw, Save, Sparkles, WandSparkles } from "lucide-react";
-import { useState } from "react";
+import { RotateCcw, Save, Sparkles, WandSparkles } from "lucide-react";
 import { Button, IconButton, Switch } from "@/components/ui";
+import { PathBar } from "@/features/files/PathBar";
 import { isDirty, useEditor, type EditorTab } from "./editorStore";
 
 interface Props {
   tab: EditorTab | undefined;
   saving: boolean;
+  serverId: string | null;
   onQuickOpen: (path: string) => void;
+  /** a directory breadcrumb was clicked: show it in the file manager */
+  onOpenDir: (dir: string) => void;
   onSave: () => void;
   onFormat: () => void;
   onReload: () => void;
   onAskAi: () => void;
 }
 
-export function EditorToolbar({ tab, saving, onQuickOpen, onSave, onFormat, onReload, onAskAi }: Props) {
-  const [path, setPath] = useState("");
+export function EditorToolbar({
+  tab,
+  serverId,
+  saving,
+  onQuickOpen,
+  onOpenDir,
+  onSave,
+  onFormat,
+  onReload,
+  onAskAi,
+}: Props) {
   const backup = useEditor((s) => s.backup);
   const autosave = useEditor((s) => s.autosave);
   const setBackup = useEditor((s) => s.setBackup);
@@ -23,26 +35,16 @@ export function EditorToolbar({ tab, saving, onQuickOpen, onSave, onFormat, onRe
 
   return (
     <div className="toolbar flex-wrap">
-      <form
-        className="flex min-w-[220px] flex-1 items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const p = path.trim();
-          if (!p) return;
-          onQuickOpen(p);
-          setPath("");
-        }}
-      >
-        <FolderOpen className="text-t3" />
-        <input
-          className="field mono h-7 max-w-[420px] text-[12px]"
-          placeholder="Dosya aç: /etc/nginx/nginx.conf"
-          aria-label="Yol ile dosya aç"
-          value={path}
-          spellCheck={false}
-          onChange={(e) => setPath(e.target.value)}
+      <div className="flex min-w-[260px] flex-1">
+        <PathBar
+          path={tab?.path ?? ""}
+          lastIsFile
+          historyKey={serverId ? `editor:${serverId}` : undefined}
+          placeholder="Açmak için dosya yolu yazın, örn. /etc/nginx/nginx.conf"
+          onNavigate={onOpenDir}
+          onSubmit={onQuickOpen}
         />
-      </form>
+      </div>
       <label className="flex items-center gap-2 text-[12px] text-t3">
         <Switch checked={backup} onCheckedChange={setBackup} label="Kaydetmeden önce yedekle" />
         Kaydetmeden önce yedekle

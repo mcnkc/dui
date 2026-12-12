@@ -11,6 +11,10 @@ import {
 } from "lucide-react";
 import type { FileEntry } from "@/types";
 
+/** Files DUI leaves next to originals: save backups (`x.dui-bak-<time>`) and unfinished transfers (`x.<id>.dui-part`). */
+const BACKUP_RE = /\.dui-bak-\d{14}$|\.dui-part$/;
+export const isBackupFile = (name: string) => BACKUP_RE.test(name);
+
 export const isDirLike = (e: FileEntry) => e.kind === "dir" || (e.kind === "symlink" && e.targetIsDir);
 
 export function joinRemote(dir: string, name: string): string {

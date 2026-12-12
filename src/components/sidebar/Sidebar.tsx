@@ -1,4 +1,4 @@
-import { PanelLeft } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useCallback, useState, type MouseEvent } from "react";
 import { cn } from "@/lib/cn";
 import { useUi } from "@/stores/ui";
@@ -72,7 +72,7 @@ export function Sidebar() {
           <span className="tx bm">Sunucu</span>
         </span>
         <button
-          className="ib tsb ml-auto"
+          className="ib tsb"
           aria-label="Kenar çubuğunu aç/kapat"
           data-tip={open ? "Kenar çubuğunu daralt" : "Kenar çubuğunu genişlet"}
           onClick={() => {
@@ -80,7 +80,7 @@ export function Sidebar() {
             setTip(null);
           }}
         >
-          <PanelLeft />
+          {open ? <PanelLeftClose /> : <PanelLeftOpen />}
         </button>
       </div>
       <ServerSwitcher />

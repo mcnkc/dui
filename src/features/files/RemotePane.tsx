@@ -13,7 +13,7 @@ import { buildFileMenu } from "./fileMenu";
 import { useFiles } from "./filesStore";
 import { FilesToolbar } from "./FilesToolbar";
 import { FileTable } from "./FileTable";
-import { parentRemote, sortEntries, type SortState } from "./fileUtils";
+import { parentRemote, sortEntries, type SortState, isBackupFile } from "./fileUtils";
 import { setDropHandler, startPaneDrag } from "./paneDrag";
 import { PaneDropOverlay } from "./PaneDragUi";
 import { SearchPanel } from "./SearchPanel";
@@ -25,6 +25,7 @@ export function RemotePane({ serverId }: { serverId: string }) {
   const stored = useFiles((s) => s.paths[serverId]);
   const setPath = useFiles((s) => s.setPath);
   const showHidden = useFiles((s) => s.showHidden);
+  const showBackups = useFiles((s) => s.showBackups);
   const searchOpen = useFiles((s) => s.searchOpen);
   const openDialog = useFiles((s) => s.openDialog);
   const visible = useUi((s) => s.page) === "files";
@@ -45,11 +46,11 @@ export function RemotePane({ serverId }: { serverId: string }) {
   const entries = useMemo(
     () =>
       sortEntries(
-        (list.data ?? []).filter((e) => showHidden || !e.hidden),
+        (list.data ?? []).filter((e) => (showHidden || !e.hidden) && (showBackups || !isBackupFile(e.name))),
         sort,
         owner,
       ),
-    [list.data, showHidden, sort, owner],
+    [list.data, showHidden, showBackups, sort, owner],
   );
   const sel = useSelection(entries);
   const { clear } = sel;
@@ -111,6 +112,7 @@ export function RemotePane({ serverId }: { serverId: string }) {
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-drop-pane="remote">
       <FilesToolbar
         cwd={cwd}
+        serverId={serverId}
         selected={sel.selected}
         refreshing={list.isFetching}
         actions={actions}

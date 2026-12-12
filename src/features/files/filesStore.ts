@@ -15,6 +15,8 @@ interface FilesState {
   /** last remote directory per server */
   paths: Record<string, string>;
   showHidden: boolean;
+  /** show DUI backup / partial-transfer files (hidden by default) */
+  showBackups: boolean;
   localOpen: boolean;
   localPath: string | null;
   transfersOpen: boolean;
@@ -22,6 +24,7 @@ interface FilesState {
   dialog: FileDialog | null;
   setPath: (serverId: string, path: string) => void;
   setShowHidden: (v: boolean) => void;
+  setShowBackups: (v: boolean) => void;
   setLocalOpen: (v: boolean) => void;
   setLocalPath: (p: string) => void;
   setTransfersOpen: (v: boolean) => void;
@@ -34,6 +37,7 @@ export const useFiles = create<FilesState>()(
     (set) => ({
       paths: {},
       showHidden: false,
+      showBackups: false,
       localOpen: false,
       localPath: null,
       transfersOpen: false,
@@ -41,6 +45,7 @@ export const useFiles = create<FilesState>()(
       dialog: null,
       setPath: (serverId, path) => set((s) => ({ paths: { ...s.paths, [serverId]: path } })),
       setShowHidden: (showHidden) => set({ showHidden }),
+      setShowBackups: (showBackups) => set({ showBackups }),
       setLocalOpen: (localOpen) => set({ localOpen }),
       setLocalPath: (localPath) => set({ localPath }),
       setTransfersOpen: (transfersOpen) => set({ transfersOpen }),
@@ -52,6 +57,7 @@ export const useFiles = create<FilesState>()(
       partialize: (s) => ({
         paths: s.paths,
         showHidden: s.showHidden,
+        showBackups: s.showBackups,
         localOpen: s.localOpen,
         localPath: s.localPath,
       }),

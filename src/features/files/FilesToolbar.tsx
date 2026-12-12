@@ -2,6 +2,8 @@ import {
   ArrowDownUp,
   ArrowUp,
   Download,
+  Archive,
+  ArchiveX,
   Eye,
   EyeOff,
   FilePlus,
@@ -19,6 +21,7 @@ import type { FileActions } from "./useFileActions";
 
 interface Props {
   cwd: string;
+  serverId: string;
   selected: FileEntry[];
   refreshing: boolean;
   actions: FileActions;
@@ -26,7 +29,7 @@ interface Props {
   onUp: () => void;
 }
 
-export function FilesToolbar({ cwd, selected, refreshing, actions, onNavigate, onUp }: Props) {
+export function FilesToolbar({ cwd, serverId, selected, refreshing, actions, onNavigate, onUp }: Props) {
   const s = useFiles();
   return (
     <div className="toolbar gap-1.5">
@@ -36,7 +39,7 @@ export function FilesToolbar({ cwd, selected, refreshing, actions, onNavigate, o
       <IconButton label="Yenile" onClick={() => void actions.refresh()}>
         <RefreshCw className={refreshing ? "spin" : undefined} />
       </IconButton>
-      <PathBar path={cwd} onNavigate={onNavigate} />
+      <PathBar path={cwd} historyKey={`remote:${serverId}`} onNavigate={onNavigate} />
       <IconButton label="Yeni klasör" onClick={() => s.openDialog({ kind: "name", mode: "mkdir" })}>
         <FolderPlus />
       </IconButton>
@@ -68,6 +71,17 @@ export function FilesToolbar({ cwd, selected, refreshing, actions, onNavigate, o
         onClick={() => s.setShowHidden(!s.showHidden)}
       >
         {s.showHidden ? <Eye /> : <EyeOff />}
+      </IconButton>
+      <IconButton
+        label={
+          s.showBackups
+            ? "DUI yedeklerini gizle (.dui-bak, .dui-part)"
+            : "DUI yedeklerini göster (.dui-bak, .dui-part)"
+        }
+        active={s.showBackups}
+        onClick={() => s.setShowBackups(!s.showBackups)}
+      >
+        {s.showBackups ? <Archive /> : <ArchiveX />}
       </IconButton>
       <IconButton label="Ara" active={s.searchOpen} onClick={() => s.setSearchOpen(!s.searchOpen)}>
         <Search />

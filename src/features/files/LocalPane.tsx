@@ -6,7 +6,7 @@ import { localApi } from "@/services/general";
 import type { FileEntry } from "@/types";
 import { useFiles } from "./filesStore";
 import { FileTable } from "./FileTable";
-import { isDirLike, sortEntries, type SortState } from "./fileUtils";
+import { isDirLike, sortEntries, type SortState, isBackupFile } from "./fileUtils";
 import { setDropHandler, startPaneDrag } from "./paneDrag";
 import { PaneDropOverlay } from "./PaneDragUi";
 import { PathBar } from "./PathBar";
@@ -25,6 +25,7 @@ export function LocalPane({ onUpload, onDownload }: Props) {
   const localPath = useFiles((s) => s.localPath);
   const setLocalPath = useFiles((s) => s.setLocalPath);
   const showHidden = useFiles((s) => s.showHidden);
+  const showBackups = useFiles((s) => s.showBackups);
   const home = useQuery({
     queryKey: ["local-home"],
     queryFn: localApi.home,
@@ -42,11 +43,11 @@ export function LocalPane({ onUpload, onDownload }: Props) {
   const entries = useMemo(
     () =>
       sortEntries(
-        (list.data ?? []).filter((e) => showHidden || !e.hidden),
+        (list.data ?? []).filter((e) => (showHidden || !e.hidden) && (showBackups || !isBackupFile(e.name))),
         sort,
         noOwner,
       ),
-    [list.data, showHidden, sort],
+    [list.data, showHidden, showBackups, sort],
   );
   const sel = useSelection(entries);
   const { clear } = sel;
@@ -115,7 +116,7 @@ export function LocalPane({ onUpload, onDownload }: Props) {
             ))}
           </Select>
         )}
-        {path && <PathBar path={path} sep={sep} onNavigate={setLocalPath} />}
+        {path && <PathBar path={path} sep={sep} historyKey="local" onNavigate={setLocalPath} />}
         <IconButton
           label="Seçilenleri uzak dizine yükle"
           disabled={!sel.selected.length}
