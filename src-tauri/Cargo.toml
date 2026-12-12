@@ -2,6 +2,7 @@
 name = "dui"
 version = "0.1.0"
 description = "DUI – Linux server management client"
+license = "AGPL-3.0-only"
 edition = "2021"
 rust-version = "1.80"
 

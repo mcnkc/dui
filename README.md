@@ -53,3 +53,10 @@ src
 ```
 
 Ayrıntılar ve kurallar: [`docs/FRONTEND_GUIDE.md`](docs/FRONTEND_GUIDE.md), ilerleme: [`PROGRESS.md`](PROGRESS.md).
+
+## Lisans
+
+DUI, [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only) ile lisanslanmıştır.
+DUI'yi veya değiştirilmiş bir sürümünü dağıtan ya da ağ üzerinden kullanıcılara sunan herkes,
+kaynak kodunu aynı lisansla paylaşmak zorundadır. Farklı koşullarla (örneğin kapalı kaynak ticari
+kullanım) lisans için proje sahibiyle iletişime geçin.
