@@ -207,18 +207,40 @@ async fn resolve_ai_path(s: &ServerSession, raw: &str, write: bool) -> AppResult
     }
     let lexical = validate::normalize_remote(raw)?;
     let sftp = s.sftp().await?;
-    let parent = sftp::parent(&lexical);
-    let name = lexical.rsplit('/').next().unwrap_or_default().to_string();
-    let real_parent = match sftp.canonicalize(parent.clone()).await {
-        Ok(p) => p.to_string(),
-        // parent may not exist yet (create_file creates it); fall back to the lexical parent
-        Err(_) if write => parent.clone(),
-        Err(e) => return Err(e.into()),
-    };
-    let resolved = sftp::join(&real_parent, &name);
-    if let Ok(meta) = sftp.symlink_metadata(resolved.clone()).await {
-        if meta.is_symlink() {
+    // Canonicalize the deepest existing ancestor, then append the not-yet-existing tail.
+    let segs: Vec<&str> = lexical.split('/').filter(|x| !x.is_empty()).collect();
+    let mut resolved: Option<String> = None;
+    for cut in (0..segs.len()).rev() {
+        let ancestor = format!("/{}", segs[..cut].join("/"));
+        match sftp.canonicalize(ancestor.clone()).await {
+            Ok(real) => {
+                let mut p = real.to_string();
+                for seg in &segs[cut..] {
+                    p = sftp::join(&p, seg);
+                }
+                resolved = Some(p);
+                break;
+            }
+            Err(_) => {
+                if sftp.try_exists(ancestor.clone()).await.unwrap_or(true) {
+                    // exists but cannot be resolved → fail closed
+                    return Err(AppError::Validation(format!("{ancestor} çözümlenemedi")));
+                }
+            }
+        }
+    }
+    let resolved = resolved.ok_or_else(|| AppError::Validation("yol çözümlenemedi".into()))?;
+    match sftp.symlink_metadata(resolved.clone()).await {
+        Ok(meta) if meta.is_symlink() => {
             return Err(AppError::Validation(format!("{resolved} sembolik bağ; AI araçları bağları izlemez")));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            let msg = e.to_string().to_lowercase();
+            let not_found = msg.contains("no such file") || msg.contains("not found") || msg.contains("nosuchfile");
+            if !(write && not_found) {
+                return Err(e.into());
+            }
         }
     }
     let escalated = if write {

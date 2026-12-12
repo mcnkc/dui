@@ -174,7 +174,9 @@ impl ServerSession {
                 let mut stdin = pw.clone().into_bytes();
                 stdin.push(b'\n');
                 let opts = ExecOptions { stdin: Some(stdin), ..opts };
-                let line = format!("sudo -S -k -v -p '' && sudo -n sh -c {} </dev/null", quote(script));
+                // Validate the password (only reader of stdin), run the script with stdin
+                // detached, then drop the cached sudo timestamp.
+                let line = format!("sudo -S -k -v -p '' && {{ sudo -n sh -c {} </dev/null; rc=$?; sudo -k; exit $rc; }}", quote(script));
                 let out = self.exec(&line, opts).await?;
                 if out.stderr.contains("incorrect password") || out.stderr.contains("Sorry, try again") {
                     return Err(AppError::AuthFailed("sudo parolası reddedildi".into()));

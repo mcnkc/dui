@@ -43,6 +43,7 @@
   --ease-e: var(--e);
 }
 
+@layer base {
 html,
 body,
 #root {
@@ -115,6 +116,9 @@ svg.lucide {
   font-variant-numeric: tabular-nums;
 }
 
+}
+
+@layer components {
 /* ---------- App shell (reference layout) ---------- */
 .app {
   display: flex;
@@ -1245,6 +1249,8 @@ select.field option {
 }
 .meter.err > i {
   background: var(--err);
+}
+
 }
 
 @media (prefers-reduced-motion: reduce) {
