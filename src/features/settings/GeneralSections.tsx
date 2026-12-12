@@ -6,6 +6,7 @@ import { appApi, settingsApi } from "@/services/general";
 import { confirm } from "@/stores/confirm";
 import { useUi } from "@/stores/ui";
 import { Section, SettingRow } from "./Section";
+import { UpdateRows } from "./updates";
 
 const SHORTCUTS: [string, string][] = [
   [`${modKey} K`, "Komut paleti / genel arama"],
@@ -75,6 +76,7 @@ export function AboutSection() {
         >
           <span className="mono selectable text-[12px] text-t3">{data?.dataDir ?? "—"}</span>
         </SettingRow>
+        <UpdateRows />
       </div>
     </Section>
   );

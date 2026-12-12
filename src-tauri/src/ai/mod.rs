@@ -441,32 +441,6 @@ impl AiService {
         };
         let meta = |v: &StepView| json!({ "id": v.id, "tool": v.tool, "title": v.title, "preview": v.preview, "risk": v.risk, "reasons": v.reasons, "status": v.status, "result": v.result, "review": v.review });
 
-        // Local-only tools (notes) never touch the server: no approval, no review.
-        if tools::is_local(&call.name) && decision != Decision::Block {
-            let r = notes::remember(
-                &self.db,
-                server_id,
-                call.args["note"].as_str().unwrap_or(""),
-            );
-            view.decision = Some(Decision::Auto);
-            let out = match r {
-                Ok(n) => {
-                    view.status = "done".into();
-                    view.result = Some("not kaydedildi".into());
-                    json!({ "ok": true, "notes": n })
-                }
-                Err(e) => {
-                    view.status = "error".into();
-                    view.result = Some(e.to_string());
-                    json!({ "error": e.to_string() })
-                }
-            };
-            self.emit(cid, json!({ "type": "step", "step": view }));
-            let mut out = out;
-            out["_dui"] = meta(&view);
-            return out;
-        }
-
         if decision == Decision::Block {
             view.status = "blocked".into();
             self.emit(cid, json!({ "type": "step", "step": view }));
@@ -529,6 +503,31 @@ impl AiService {
                 self.audit_ai(server_id, &plan.title, &plan.preview, "denied");
                 return json!({ "denied": true, "message": "Kullanıcı bu adımı reddetti; hiçbir değişiklik yapılmadı.", "_dui": meta(&view) });
             }
+        }
+        // Local-only tools (notes) do not touch the server, but they persist model-written text
+        // into future system prompts, so they go through the same approval/review path above.
+        if tools::is_local(&call.name) {
+            let r = notes::remember(
+                &self.db,
+                server_id,
+                call.args["note"].as_str().unwrap_or(""),
+            );
+            let out = match r {
+                Ok(n) => {
+                    view.status = "done".into();
+                    view.result = Some("not kaydedildi".into());
+                    json!({ "ok": true, "notes": n })
+                }
+                Err(e) => {
+                    view.status = "error".into();
+                    view.result = Some(e.to_string());
+                    json!({ "error": e.to_string() })
+                }
+            };
+            self.emit(cid, json!({ "type": "step", "step": view }));
+            let mut out = out;
+            out["_dui"] = meta(&view);
+            return out;
         }
         view.status = "running".into();
         self.emit(cid, json!({ "type": "step", "step": view }));

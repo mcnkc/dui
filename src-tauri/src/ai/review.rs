@@ -14,7 +14,7 @@ use crate::security::risk::Risk;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// Read-only (or local-only) tools with fixed behaviour; reviewing them would only add latency.
+/// Read-only tools with fixed behaviour; reviewing them would only add latency.
 const SKIP: &[&str] = &[
     "propose_plan",
     "list_directory",
@@ -28,8 +28,6 @@ const SKIP: &[&str] = &[
     "get_service_status",
     "get_service_logs",
     "list_listening_ports",
-    // Writes only to DUI's local notes (size-capped, secret-filtered); never the server.
-    "remember_note",
 ];
 
 pub const DEFAULT_THRESHOLD: u8 = 70;

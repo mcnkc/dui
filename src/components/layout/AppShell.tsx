@@ -10,6 +10,7 @@ import { CommandPalette } from "./CommandPalette";
 import { EventBridge } from "./EventBridge";
 import { TopBar } from "./TopBar";
 import { HealthWatcher, MetricsPoller } from "@/features/monitoring/MetricsPoller";
+import { StartupUpdateCheck } from "@/features/settings/updates";
 
 const pages: Record<PageId, React.LazyExoticComponent<() => ReactNode>> = {
   overview: lazy(() => import("@/features/dashboard/OverviewPage")),
@@ -74,6 +75,7 @@ export function AppShell() {
       <EventBridge />
       <MetricsPoller />
       <HealthWatcher />
+      <StartupUpdateCheck />
       <Sidebar />
       <section className="main">
         <TopBar />
