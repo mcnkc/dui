@@ -104,12 +104,10 @@ export function LogsTab() {
 
   const askAi = () => {
     const tail = visible.slice(-300);
-    useAi
-      .getState()
-      .setAttachment({
-        label: `Günlük · ${sourceLabel(form)} (son ${tail.length} satır)`,
-        content: tail.join("\n"),
-      });
+    useAi.getState().setAttachment({
+      label: `Günlük · ${sourceLabel(form)} (son ${tail.length} satır)`,
+      content: tail.join("\n"),
+    });
     useUi.getState().setAiOpen(true);
   };
 
