@@ -54,6 +54,10 @@ export function RemotePane({ serverId }: { serverId: string }) {
   );
   const sel = useSelection(entries);
   const { clear } = sel;
+  const setSelection = useFiles((s) => s.setSelection);
+  useEffect(() => {
+    setSelection(sel.selected.map((e) => e.path));
+  }, [sel.selected, setSelection]);
 
   const navigate = useCallback(
     (p: string) => {

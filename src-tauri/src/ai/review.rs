@@ -28,6 +28,7 @@ const SKIP: &[&str] = &[
     "get_service_status",
     "get_service_logs",
     "list_listening_ports",
+    "app_action",
 ];
 
 pub const DEFAULT_THRESHOLD: u8 = 70;

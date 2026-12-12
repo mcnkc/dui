@@ -79,6 +79,7 @@ pub struct Assembler {
     pub saw_content: bool,
     /// Latest `usageMetadata` (the last chunk carries the totals).
     pub usage: Option<Value>,
+    pub model_version: Option<String>,
 }
 
 fn is_text_part(p: &Value) -> bool {
@@ -93,6 +94,9 @@ impl Assembler {
         let mut delta = String::new();
         if let Some(r) = chunk["promptFeedback"]["blockReason"].as_str() {
             self.block_reason = Some(r.to_string());
+        }
+        if let Some(m) = chunk["modelVersion"].as_str() {
+            self.model_version = Some(m.to_string());
         }
         if let Some(u) = chunk.get("usageMetadata") {
             self.usage = Some(u.clone());

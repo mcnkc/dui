@@ -305,6 +305,7 @@ impl Gemini {
             text,
             calls,
             usage: asm.usage.as_ref().and_then(Usage::from_gemini),
+            model_version: asm.model_version.clone(),
         })
     }
 }
@@ -359,6 +360,7 @@ impl AiProvider for Gemini {
                 text,
                 calls,
                 usage: Usage::from_gemini(&v["usageMetadata"]),
+                model_version: v["modelVersion"].as_str().map(str::to_owned),
             });
         }
     }

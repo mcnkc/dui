@@ -7,7 +7,7 @@ import { ApprovalCard, StepRow } from "./StepRow";
 
 type Block =
   | { kind: "user"; text: string; attachments?: AttachmentRef[]; approveAll?: boolean }
-  | { kind: "assistant"; parts: ReactNode[] };
+  | { kind: "assistant"; parts: ReactNode[]; model?: string };
 
 /** Groups transcript items into the reference layout: user bubbles + assistant blocks with step lists. */
 export function Transcript({ items, serverName }: { items: TranscriptItem[]; serverName: string }) {
@@ -50,8 +50,11 @@ export function Transcript({ items, serverName }: { items: TranscriptItem[]; ser
     } else {
       flushSteps();
       const parts = assistant();
-      if (it.kind === "assistant") parts.push(<RichText key={`t${i}`} text={it.text} />);
-      else
+      if (it.kind === "assistant") {
+        parts.push(<RichText key={`t${i}`} text={it.text} />);
+        const block = blocks[blocks.length - 1];
+        if (block.kind === "assistant" && it.model) block.model = it.model;
+      } else
         parts.push(
           <div key={`p${i}`} className="mb-2 rounded-xl border border-ln bg-s1 px-3 py-2">
             <div className="lb mb-1">
@@ -103,6 +106,7 @@ export function Transcript({ items, serverName }: { items: TranscriptItem[]; ser
               DUI AI
             </div>
             <div className="flex flex-col gap-2">{b.parts}</div>
+            {b.model && <div className="mt-1.5 text-[10.5px] text-t3">{b.model} · powered by DUI AI SDK</div>}
           </div>
         ),
       )}

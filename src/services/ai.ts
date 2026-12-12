@@ -10,7 +10,7 @@ export const aiApi = {
     serverId: string,
     text: string,
     context: string | null,
-    extra: { attachments: AttachmentRef[]; approveAll: boolean },
+    extra: { attachments: AttachmentRef[]; approveAll: boolean; uiContext: string },
   ) => call<string>("ai_send", { conversationId, serverId, text, context, extra }),
   usage: (conversationId: string) => call<AiUsage | null>("ai_usage", { conversationId }),
   cancel: (conversationId: string) => call<void>("ai_cancel", { conversationId }),

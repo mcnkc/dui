@@ -23,6 +23,7 @@ import { aiApi } from "@/services/ai";
 import { useAi } from "@/stores/ai";
 import { toast } from "@/stores/toast";
 import { useUi } from "@/stores/ui";
+import { buildUiContext } from "./appContext";
 import { asksToApproveAll, openAttachmentSource } from "./attachments";
 import { ModeMenu } from "./ModeMenu";
 import { NotesDialog } from "./NotesDialog";
@@ -88,7 +89,11 @@ export function AiPanel() {
     setAttachment(null);
     setRunning(true);
     try {
-      await aiApi.send(id, server.id, text, ctx, { attachments: refs, approveAll: all });
+      await aiApi.send(id, server.id, text, ctx, {
+        attachments: refs,
+        approveAll: all,
+        uiContext: buildUiContext(server.id),
+      });
     } catch (e) {
       setRunning(false);
       useAi.setState({ error: errorMessage(e) });

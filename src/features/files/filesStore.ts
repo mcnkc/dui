@@ -22,6 +22,9 @@ interface FilesState {
   transfersOpen: boolean;
   searchOpen: boolean;
   dialog: FileDialog | null;
+  /** paths selected in the remote pane (for DUI AI's view of the screen) */
+  selection: string[];
+  setSelection: (paths: string[]) => void;
   setPath: (serverId: string, path: string) => void;
   setShowHidden: (v: boolean) => void;
   setShowBackups: (v: boolean) => void;
@@ -43,6 +46,8 @@ export const useFiles = create<FilesState>()(
       transfersOpen: false,
       searchOpen: false,
       dialog: null,
+      selection: [],
+      setSelection: (selection) => set({ selection }),
       setPath: (serverId, path) => set((s) => ({ paths: { ...s.paths, [serverId]: path } })),
       setShowHidden: (showHidden) => set({ showHidden }),
       setShowBackups: (showBackups) => set({ showBackups }),

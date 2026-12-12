@@ -107,11 +107,11 @@ export const useAi = create<AiState>((set) => ({
           // The final text replaces the streamed one (same content, assembled by the backend).
           if (cur?.kind === "assistant") {
             const items = s.items.slice();
-            items[s.streamIdx as number] = { kind: "assistant", text: e.text };
+            items[s.streamIdx as number] = { kind: "assistant", text: e.text, model: e.model };
             return { items, streamIdx: null, thinking: false };
           }
           return {
-            items: [...s.items, { kind: "assistant", text: e.text }],
+            items: [...s.items, { kind: "assistant", text: e.text, model: e.model }],
             streamIdx: null,
             thinking: false,
           };

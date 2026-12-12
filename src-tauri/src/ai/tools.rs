@@ -42,7 +42,52 @@ pub const MAX_BACKUP_BYTES: u64 = 5 * 1024 * 1024;
 
 /// Tools that only touch DUI's local database and never the server.
 pub fn is_local(name: &str) -> bool {
-    name == "remember_note"
+    matches!(name, "remember_note" | "app_action")
+}
+
+/// Pages `app_action` may open.
+pub const APP_PAGES: &[&str] = &[
+    "overview",
+    "files",
+    "terminal",
+    "editor",
+    "monitoring",
+    "processes",
+    "network",
+    "system",
+    "deployments",
+    "activity",
+];
+
+/// Check an `app_action` call; returns the event payload the UI acts on. It only moves the
+/// user's view (or pre-types a command they must run themselves): nothing runs on the server.
+pub fn app_action(args: &Value) -> AppResult<Value> {
+    let action = arg_str(args, "action")?;
+    let path = args["path"].as_str().unwrap_or("").trim();
+    let need_path = || -> AppResult<String> {
+        validate::remote_path(path)?;
+        Ok(path.to_string())
+    };
+    Ok(match action {
+        "open_file" | "open_folder" | "refresh_files" => {
+            json!({ "action": action, "path": need_path()? })
+        }
+        "open_page" => {
+            let page = arg_str(args, "page")?;
+            if !APP_PAGES.contains(&page) {
+                return Err(AppError::Validation(format!("bilinmeyen sayfa: {page}")));
+            }
+            json!({ "action": action, "page": page })
+        }
+        "type_in_terminal" => {
+            let cmd = arg_str(args, "command")?;
+            if cmd.contains('\n') || cmd.contains('\r') || cmd.len() > 2000 {
+                return Err(AppError::Validation("komut tek satır olmalı".into()));
+            }
+            json!({ "action": action, "command": cmd })
+        }
+        other => return Err(AppError::Validation(format!("bilinmeyen eylem: {other}"))),
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -94,6 +139,8 @@ pub fn declarations() -> Vec<ToolDeclaration> {
           obj(json!({ "local_port": i("Yerel port"), "dest_host": s("Sunucudan görülen hedef, örn. 127.0.0.1"), "dest_port": i("Hedef port"), "name": s("Tünel adı") }), &["local_port", "dest_host", "dest_port"])),
         d("remember_note", "Bu sunucu hakkında sonraki sohbetlerde de hatırlanacak kısa bir gerçeği kaydeder (örn. 'X uygulaması /opt/x içinde, PM2 ile yönetiliyor'). Yalnızca kalıcı ve yararlı bilgiler için kullan. ASLA parola, anahtar, belirteç veya başka gizli bilgi yazma; bunlar reddedilir.",
           obj(json!({ "note": s("Tek satırlık kısa not (en fazla 300 karakter)") }), &["note"])),
+        d("app_action", "DUI arayüzünde kullanıcının görünümünü değiştirir; sunucuda hiçbir şey çalıştırmaz. open_file: dosyayı kod editöründe açar. open_folder: klasörü dosya yöneticisinde açar. refresh_files: dosya yöneticisindeki klasörü yeniler. open_page: bir sayfaya geçer. type_in_terminal: komutu kullanıcının terminaline ÇALIŞTIRMADAN yazar (kullanıcı Enter'a basar). Komut çalıştırıp sonucunu almak için execute_command kullan.",
+          obj(json!({ "action": { "type": "string", "enum": ["open_file", "open_folder", "refresh_files", "open_page", "type_in_terminal"] }, "path": s("open_file / open_folder / refresh_files için mutlak uzak yol"), "page": { "type": "string", "enum": APP_PAGES }, "command": s("type_in_terminal için tek satırlık komut") }), &["action"])),
         d("transfer_file", "Yerel makine ile sunucu arasında dosya aktarır.",
           obj(json!({ "direction": { "type": "string", "enum": ["upload", "download"] }, "local_path": s("Yerel yol (upload: dosya, download: hedef dizin)"), "remote_path": s("Uzak yol (upload: hedef dizin, download: dosya)") }), &["direction", "local_path", "remote_path"])),
     ]
@@ -291,6 +338,22 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
             ),
             risk: Risk::Medium,
             reasons: vec!["yerel makinede port açar".into()],
+        },
+        "app_action" => ToolPlan {
+            title: match p("action").as_str() {
+                "open_file" => "Dosyayı editörde aç".into(),
+                "open_folder" => "Klasörü dosya yöneticisinde aç".into(),
+                "refresh_files" => "Dosya yöneticisini yenile".into(),
+                "type_in_terminal" => "Komutu terminale yaz (çalıştırmaz)".into(),
+                _ => "Sayfaya geç".into(),
+            },
+            preview: [p("path"), p("page"), p("command")]
+                .into_iter()
+                .filter(|x| !x.is_empty())
+                .collect::<Vec<_>>()
+                .join(" "),
+            risk: Risk::ReadOnly,
+            reasons: vec!["yalnızca DUI arayüzünü değiştirir".into()],
         },
         "remember_note" => ToolPlan {
             title: "Sunucu notu kaydet".into(),
@@ -786,6 +849,39 @@ mod tests {
             plan("read_file", &json!({ "path": "/srv/app/main.py" }))
                 .unwrap()
                 .risk,
+            Risk::ReadOnly
+        );
+    }
+}
+
+#[cfg(test)]
+mod app_action_tests {
+    use super::*;
+
+    #[test]
+    fn app_action_validates() {
+        let ok =
+            app_action(&json!({ "action": "open_file", "path": "/opt/x/merhaba.py" })).unwrap();
+        assert_eq!(ok["path"], "/opt/x/merhaba.py");
+        assert!(app_action(&json!({ "action": "open_file", "path": "rel/x" })).is_err());
+        assert!(app_action(&json!({ "action": "open_page", "page": "settings" })).is_err());
+        assert!(
+            app_action(&json!({ "action": "type_in_terminal", "command": "ls\nrm -rf /" }))
+                .is_err()
+        );
+        assert_eq!(
+            app_action(&json!({ "action": "type_in_terminal", "command": "python3 merhaba.py" }))
+                .unwrap()["command"],
+            "python3 merhaba.py"
+        );
+        assert!(app_action(&json!({ "action": "run" })).is_err());
+        assert_eq!(
+            plan(
+                "app_action",
+                &json!({ "action": "open_page", "page": "files" })
+            )
+            .unwrap()
+            .risk,
             Risk::ReadOnly
         );
     }

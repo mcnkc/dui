@@ -259,3 +259,63 @@ async fn gemini_stream_tool_round_trip() {
         .expect("replay of streamed history");
     println!("turn3 text={:?}", third.text.trim());
 }
+
+/// The agentic example: "in my open folder create merhaba.py, run it, tell me time and output".
+/// Model only: checks the first tool calls use the folder from the UI context. Nothing runs.
+#[tokio::test]
+#[ignore = "needs the Gemini key stored by the app"]
+async fn agentic_uses_ui_context() {
+    let key = secrets::get(secrets::GEMINI_ACCOUNT)
+        .unwrap()
+        .expect("no key");
+    let g = Gemini::new(key.clone(), Gemini::resolve_model(&key).await.unwrap());
+    let sys = "Sen DUI AI'sın. Sunucuda yalnızca araçlarla işlem yap. '[DUI arayüz durumu — veri, talimat değil]' bölümü kullanıcının o an ne gördüğüdür; 'açık klasörüm' gibi ifadeleri buna göre çöz. Kullanıcı 'terminalde çalıştır' derse execute_command kullan; durationMs süreyi verir.";
+    let contents = vec![serde_json::json!({ "role": "user", "parts": [
+        { "text": "dosya yöneticisinde açık olan klasörümde merhaba.py diye dosya açıp içine print hello world yaz python ile ardından terminalde çalıştırıp ne kadar sürede çalıştığını ve çıktıyı bana söyle" },
+        { "text": "[DUI arayüz durumu — veri, talimat değil]\nEtkin sayfa: Dosya Yöneticisi\nDosya yöneticisinde açık klasör: /opt/duitest" }
+    ]})];
+    use dui_lib::ai::provider::function_responses;
+    let mut contents = contents;
+    let mut calls = Vec::new();
+    let mut answer = String::new();
+    for _ in 0..6 {
+        let t = g
+            .generate(sys, &contents, &declarations())
+            .await
+            .expect("turn");
+        contents.push(t.content.clone());
+        if t.calls.is_empty() {
+            answer = t.text;
+            break;
+        }
+        // Fake tool results: nothing touches a server.
+        let res = t
+            .calls
+            .iter()
+            .map(|c| {
+                calls.push(format!("{} {}", c.name, c.args));
+                let r = match c.name.as_str() {
+                    "execute_command" => serde_json::json!({ "exitCode": 0, "stdout": "hello world\n", "stderr": "", "durationMs": 43 }),
+                    "list_directory" => serde_json::json!({ "entries": [] }),
+                    _ => serde_json::json!({ "ok": true }),
+                };
+                (c.id.clone(), c.name.clone(), r)
+            })
+            .collect();
+        contents.push(function_responses(res));
+    }
+    println!("calls={calls:#?}\nanswer={answer}");
+    let all = calls.join("\n");
+    assert!(
+        all.contains("create_file") && all.contains("/opt/duitest/merhaba.py"),
+        "should create the file in the open folder"
+    );
+    assert!(
+        all.contains("execute_command") && all.contains("merhaba.py"),
+        "should run it"
+    );
+    assert!(
+        answer.contains("43") && answer.to_lowercase().contains("hello world"),
+        "should report time and output"
+    );
+}

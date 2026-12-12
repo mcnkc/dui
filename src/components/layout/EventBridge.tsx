@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { FILE_TOOLS, runUiAction } from "@/components/ai-panel/appContext";
 import { useTauriEvent } from "@/hooks/useTauriEvent";
 import { inTauri } from "@/lib/ipc";
 import { serversApi } from "@/services/servers";
@@ -38,6 +39,15 @@ export function EventBridge() {
 
   useTauriEvent<AiEvent>("ai-event", (e) => {
     useAi.getState().apply(e);
+    if (e.type === "uiAction") runUiAction(e, qc);
+    // Files the assistant created or changed show up without a manual refresh.
+    if (
+      e.type === "step" &&
+      e.step.status === "done" &&
+      (FILE_TOOLS.has(e.step.tool) || e.step.tool === "execute_command")
+    ) {
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === "files" });
+    }
     if (e.type === "turnFinished") qc.invalidateQueries({ queryKey: ["ai-conversations"] });
   });
 

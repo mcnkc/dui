@@ -28,6 +28,32 @@ pub struct ModelTurn {
     pub calls: Vec<FunctionCall>,
     /// Token counts reported for this request, when the provider sends them.
     pub usage: Option<Usage>,
+    /// Exact model that answered (e.g. "gemini-3.5-flash-lite"), when reported.
+    pub model_version: Option<String>,
+}
+
+/// Display name for a model id: "gemini-3.5-flash-lite" → "Gemini 3.5 Flash-Lite".
+pub fn pretty_model(id: &str) -> String {
+    let id = id.trim_start_matches("models/");
+    let mut out: Vec<String> = Vec::new();
+    for w in id.split('-').filter(|w| !w.is_empty()) {
+        let word = match w {
+            "gemini" => "Gemini".to_string(),
+            "lite" if out.last().is_some_and(|l| l == "Flash") => {
+                out.pop();
+                "Flash-Lite".to_string()
+            }
+            w if w.chars().next().is_some_and(|c| c.is_ascii_digit()) => w.to_string(),
+            w => {
+                let mut c = w.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default()
+            }
+        };
+        out.push(word);
+    }
+    out.join(" ")
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -105,6 +131,20 @@ pub fn parse_content(content: &Value) -> (String, Vec<FunctionCall>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pretty_model_names() {
+        assert_eq!(
+            pretty_model("gemini-3.5-flash-lite"),
+            "Gemini 3.5 Flash-Lite"
+        );
+        assert_eq!(pretty_model("models/gemini-3.8-flash"), "Gemini 3.8 Flash");
+        assert_eq!(
+            pretty_model("gemini-flash-lite-latest"),
+            "Gemini Flash-Lite Latest"
+        );
+        assert_eq!(pretty_model("gemini-2.5-pro"), "Gemini 2.5 Pro");
+    }
 
     #[test]
     fn parses_calls_and_text() {

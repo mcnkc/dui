@@ -513,7 +513,7 @@ export interface StepBackup {
 
 export type TranscriptItem =
   | { kind: "user"; text: string; attachments?: AttachmentRef[]; approveAll?: boolean }
-  | { kind: "assistant"; text: string }
+  | { kind: "assistant"; text: string; model?: string }
   | { kind: "plan"; title: string; steps: string[] }
   | { kind: "step"; step: StepView };
 
@@ -547,13 +547,22 @@ export interface AiUsage {
 export type AiEvent = { conversationId: string } & (
   | { type: "turnStarted" }
   | { type: "thinking" }
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; model?: string }
   /** Streaming: a piece of the assistant text being generated. */
   | { type: "textDelta"; text: string }
   | { type: "plan"; title: string; steps: string[] }
   | { type: "step"; step: StepView }
   | { type: "error"; message: string }
   | { type: "usage"; usage: AiUsage }
+  /** The assistant moved the user's view (never runs anything on the server). */
+  | {
+      type: "uiAction";
+      serverId: string;
+      action: "open_file" | "open_folder" | "refresh_files" | "open_page" | "type_in_terminal";
+      path?: string;
+      page?: string;
+      command?: string;
+    }
   | { type: "turnFinished"; status: "done" | "cancelled" | "error" }
 );
 
