@@ -8,7 +8,10 @@ use crate::ssh::config_import::{self, ImportedHost};
 use crate::ssh::manager::ConnStatus;
 
 fn with_secret_flag(mut p: ServerProfile) -> ServerProfile {
-    p.has_secret = secrets::get(&secrets::server_account(&p.id)).ok().flatten().is_some();
+    p.has_secret = secrets::get(&secrets::server_account(&p.id))
+        .ok()
+        .flatten()
+        .is_some();
     p
 }
 
@@ -30,19 +33,27 @@ pub async fn servers_list(state: State<'_>) -> AppResult<Vec<ServerProfile>> {
 pub async fn server_create(state: State<'_>, input: ServerInput) -> AppResult<ServerProfile> {
     let id = state.db.with(|c| servers::insert(c, &input))?;
     apply_secret(&id, &input.secret)?;
-    audit::record(&state.db, &state.emitter, Audit {
-        server_id: Some(&id),
-        category: "server",
-        action: "Sunucu eklendi",
-        detail: Some(&input.name),
-        status: "ok",
-        actor: "user",
-    });
+    audit::record(
+        &state.db,
+        &state.emitter,
+        Audit {
+            server_id: Some(&id),
+            category: "server",
+            action: "Sunucu eklendi",
+            detail: Some(&input.name),
+            status: "ok",
+            actor: "user",
+        },
+    );
     Ok(with_secret_flag(state.db.with(|c| servers::get(c, &id))?))
 }
 
 #[tauri::command]
-pub async fn server_update(state: State<'_>, id: String, input: ServerInput) -> AppResult<ServerProfile> {
+pub async fn server_update(
+    state: State<'_>,
+    id: String,
+    input: ServerInput,
+) -> AppResult<ServerProfile> {
     state.db.with(|c| servers::update(c, &id, &input))?;
     apply_secret(&id, &input.secret)?;
     Ok(with_secret_flag(state.db.with(|c| servers::get(c, &id))?))
@@ -51,17 +62,25 @@ pub async fn server_update(state: State<'_>, id: String, input: ServerInput) -> 
 #[tauri::command]
 pub async fn server_delete(state: State<'_>, id: String) -> AppResult<()> {
     let _ = state.conn.disconnect(&id).await;
-    let name = state.db.with(|c| servers::get(c, &id)).map(|p| p.name).unwrap_or_default();
+    let name = state
+        .db
+        .with(|c| servers::get(c, &id))
+        .map(|p| p.name)
+        .unwrap_or_default();
     state.db.with(|c| servers::delete(c, &id))?;
     secrets::delete(&secrets::server_account(&id))?;
-    audit::record(&state.db, &state.emitter, Audit {
-        server_id: None,
-        category: "server",
-        action: "Sunucu silindi",
-        detail: Some(&name),
-        status: "ok",
-        actor: "user",
-    });
+    audit::record(
+        &state.db,
+        &state.emitter,
+        Audit {
+            server_id: None,
+            category: "server",
+            action: "Sunucu silindi",
+            detail: Some(&name),
+            status: "ok",
+            actor: "user",
+        },
+    );
     Ok(())
 }
 
@@ -92,7 +111,11 @@ pub async fn connection_statuses(state: State<'_>) -> AppResult<Vec<ConnStatus>>
 
 /// Test a server configuration before saving it. `existingId` lets the stored secret be reused.
 #[tauri::command]
-pub async fn server_test(state: State<'_>, input: ServerInput, existing_id: Option<String>) -> AppResult<u64> {
+pub async fn server_test(
+    state: State<'_>,
+    input: ServerInput,
+    existing_id: Option<String>,
+) -> AppResult<u64> {
     servers::validate(&input)?;
     let secret = match (&input.secret, &existing_id) {
         (Some(s), _) if !s.is_empty() => Some(s.clone()),
@@ -132,16 +155,34 @@ pub async fn host_key_trust(state: State<'_>, info: HostKeyInfo) -> AppResult<()
             // Key changed: drop old keys for this host only after explicit consent.
             hosts::remove(c, &info.host, info.port)?;
         }
-        hosts::trust(c, &info.host, info.port, &info.key_type, &info.fingerprint, &info.public_key)
+        hosts::trust(
+            c,
+            &info.host,
+            info.port,
+            &info.key_type,
+            &info.fingerprint,
+            &info.public_key,
+        )
     })?;
-    audit::record(&state.db, &state.emitter, Audit {
-        server_id: None,
-        category: "security",
-        action: if info.expected.is_some() { "Değişen ana makine anahtarı kabul edildi" } else { "Ana makine anahtarı güvenilir olarak eklendi" },
-        detail: Some(&format!("{}:{} {} {}", info.host, info.port, info.key_type, info.fingerprint)),
-        status: "warn",
-        actor: "user",
-    });
+    audit::record(
+        &state.db,
+        &state.emitter,
+        Audit {
+            server_id: None,
+            category: "security",
+            action: if info.expected.is_some() {
+                "Değişen ana makine anahtarı kabul edildi"
+            } else {
+                "Ana makine anahtarı güvenilir olarak eklendi"
+            },
+            detail: Some(&format!(
+                "{}:{} {} {}",
+                info.host, info.port, info.key_type, info.fingerprint
+            )),
+            status: "warn",
+            actor: "user",
+        },
+    );
     Ok(())
 }
 
@@ -157,7 +198,12 @@ pub async fn known_host_remove(state: State<'_>, host: String, port: u16) -> App
 
 #[tauri::command]
 pub async fn ssh_config_import_preview() -> AppResult<Vec<ImportedHost>> {
-    let path = dirs::home_dir().ok_or_else(|| AppError::NotFound("ana dizin".into()))?.join(".ssh").join("config");
-    let text = tokio::fs::read_to_string(&path).await.map_err(|_| AppError::NotFound(path.display().to_string()))?;
+    let path = dirs::home_dir()
+        .ok_or_else(|| AppError::NotFound("ana dizin".into()))?
+        .join(".ssh")
+        .join("config");
+    let text = tokio::fs::read_to_string(&path)
+        .await
+        .map_err(|_| AppError::NotFound(path.display().to_string()))?;
     Ok(config_import::parse(&text))
 }

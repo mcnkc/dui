@@ -48,7 +48,11 @@ fn obj(props: Value, required: &[&str]) -> Value {
 }
 
 pub fn declarations() -> Vec<ToolDeclaration> {
-    let d = |name: &str, description: &str, parameters: Value| ToolDeclaration { name: name.into(), description: description.into(), parameters };
+    let d = |name: &str, description: &str, parameters: Value| ToolDeclaration {
+        name: name.into(),
+        description: description.into(),
+        parameters,
+    };
     let s = |desc: &str| json!({ "type": "string", "description": desc });
     let i = |desc: &str| json!({ "type": "integer", "description": desc });
     let b = |desc: &str| json!({ "type": "boolean", "description": desc });
@@ -82,11 +86,19 @@ pub fn declarations() -> Vec<ToolDeclaration> {
 }
 
 fn arg_str<'a>(args: &'a Value, k: &str) -> AppResult<&'a str> {
-    args[k].as_str().filter(|s| !s.is_empty()).ok_or_else(|| AppError::Validation(format!("'{k}' parametresi gerekli")))
+    args[k]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::Validation(format!("'{k}' parametresi gerekli")))
 }
 
 fn ro(title: String, preview: String) -> ToolPlan {
-    ToolPlan { title, preview, risk: Risk::ReadOnly, reasons: vec![] }
+    ToolPlan {
+        title,
+        preview,
+        risk: Risk::ReadOnly,
+        reasons: vec![],
+    }
 }
 
 /// Assess a tool call before execution.
@@ -94,28 +106,58 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
     let p = |k: &str| args[k].as_str().unwrap_or("").to_string();
     Ok(match name {
         "propose_plan" => ro(p("title"), String::new()),
-        "list_directory" => ro(format!("{} dizinini listele", p("path")), format!("ls {}", quote(&p("path")))),
+        "list_directory" => ro(
+            format!("{} dizinini listele", p("path")),
+            format!("ls {}", quote(&p("path"))),
+        ),
         "read_file" => {
             let path = validate::normalize_remote(arg_str(args, "path")?)?;
-            let mut plan = ro(format!("{path} dosyasını oku"), format!("cat {}", quote(&path)));
+            let mut plan = ro(
+                format!("{path} dosyasını oku"),
+                format!("cat {}", quote(&path)),
+            );
             if validate::is_sensitive_read(&path) {
                 plan.risk = Risk::Medium;
-                plan.reasons.push("gizli bilgi içerebilir; içerik AI sağlayıcısına gönderilir".into());
+                plan.reasons
+                    .push("gizli bilgi içerebilir; içerik AI sağlayıcısına gönderilir".into());
             }
             plan
         }
-        "search_remote_files" => ro(format!("\"{}\" ara", p("pattern")), format!("{} içinde ara", p("root"))),
-        "get_system_info" => ro("Sistem bilgisini al".into(), "uname, /etc/os-release, /proc".into()),
-        "get_resource_usage" => ro("Kaynak kullanımını ölç".into(), "/proc/stat, /proc/meminfo, df".into()),
+        "search_remote_files" => ro(
+            format!("\"{}\" ara", p("pattern")),
+            format!("{} içinde ara", p("root")),
+        ),
+        "get_system_info" => ro(
+            "Sistem bilgisini al".into(),
+            "uname, /etc/os-release, /proc".into(),
+        ),
+        "get_resource_usage" => ro(
+            "Kaynak kullanımını ölç".into(),
+            "/proc/stat, /proc/meminfo, df".into(),
+        ),
         "list_processes" => ro("Süreçleri listele".into(), "ps -eo … --sort=-pcpu".into()),
         "list_pm2_apps" => ro("PM2 uygulamalarını listele".into(), "pm2 jlist".into()),
-        "get_pm2_logs" => ro(format!("{} loglarını oku", p("name")), format!("pm2 logs {} --nostream", quote(&p("name")))),
-        "get_service_status" => ro(format!("{} durumunu incele", p("name")), format!("systemctl status {}", quote(&p("name")))),
-        "get_service_logs" => ro(format!("{} loglarını oku", p("name")), format!("journalctl -u {}", quote(&p("name")))),
+        "get_pm2_logs" => ro(
+            format!("{} loglarını oku", p("name")),
+            format!("pm2 logs {} --nostream", quote(&p("name"))),
+        ),
+        "get_service_status" => ro(
+            format!("{} durumunu incele", p("name")),
+            format!("systemctl status {}", quote(&p("name"))),
+        ),
+        "get_service_logs" => ro(
+            format!("{} loglarını oku", p("name")),
+            format!("journalctl -u {}", quote(&p("name"))),
+        ),
         "list_listening_ports" => ro("Dinleyen portları listele".into(), "ss -tulpn".into()),
         "create_directory" => {
             let path = arg_str(args, "path")?;
-            ToolPlan { title: format!("{path} dizinini oluştur"), preview: format!("mkdir -p {}", quote(path)), risk: Risk::Low, reasons: vec!["dizin oluşturur".into()] }
+            ToolPlan {
+                title: format!("{path} dizinini oluştur"),
+                preview: format!("mkdir -p {}", quote(path)),
+                risk: Risk::Low,
+                reasons: vec!["dizin oluşturur".into()],
+            }
         }
         "create_file" => {
             let path = validate::normalize_remote(arg_str(args, "path")?)?;
@@ -129,7 +171,11 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
             };
             ToolPlan {
                 title: format!("{path} dosyasını oluştur"),
-                preview: format!("{path} ({} bayt)\n{}", content.len(), content.chars().take(600).collect::<String>()),
+                preview: format!(
+                    "{path} ({} bayt)\n{}",
+                    content.len(),
+                    content.chars().take(600).collect::<String>()
+                ),
                 risk,
                 reasons,
             }
@@ -143,7 +189,16 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
                 risk = Risk::High;
                 reasons.push("sistem/kimlik doğrulama açısından hassas konum".into());
             }
-            ToolPlan { title: format!("{path} dosyasını düzenle"), preview: format!("{path} ({} bayt)\n{}", content.len(), content.chars().take(600).collect::<String>()), risk, reasons }
+            ToolPlan {
+                title: format!("{path} dosyasını düzenle"),
+                preview: format!(
+                    "{path} ({} bayt)\n{}",
+                    content.len(),
+                    content.chars().take(600).collect::<String>()
+                ),
+                risk,
+                reasons,
+            }
         }
         "execute_command" => {
             let c = arg_str(args, "command")?;
@@ -153,31 +208,82 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
                 a.risk = Risk::Medium;
                 a.reasons.push("yönetici yetkisiyle çalışır".into());
             }
-            let preview = format!("{}{}{c}", if sudo { "sudo " } else { "" }, args["cwd"].as_str().map(|d| format!("cd {d} && ")).unwrap_or_default());
-            ToolPlan { title: "Komut çalıştır".into(), preview, risk: a.risk, reasons: a.reasons }
+            let preview = format!(
+                "{}{}{c}",
+                if sudo { "sudo " } else { "" },
+                args["cwd"]
+                    .as_str()
+                    .map(|d| format!("cd {d} && "))
+                    .unwrap_or_default()
+            );
+            ToolPlan {
+                title: "Komut çalıştır".into(),
+                preview,
+                risk: a.risk,
+                reasons: a.reasons,
+            }
         }
         "pm2_manage" => {
             let action = arg_str(args, "action")?;
-            let risk = if matches!(action, "delete" | "stop") || p("name") == "all" { Risk::High } else { Risk::Medium };
-            ToolPlan { title: format!("PM2: {} {}", p("name"), action), preview: format!("pm2 {action} {}", quote(&p("name"))), risk, reasons: vec!["PM2 uygulamasını etkiler".into()] }
+            let risk = if matches!(action, "delete" | "stop") || p("name") == "all" {
+                Risk::High
+            } else {
+                Risk::Medium
+            };
+            ToolPlan {
+                title: format!("PM2: {} {}", p("name"), action),
+                preview: format!("pm2 {action} {}", quote(&p("name"))),
+                risk,
+                reasons: vec!["PM2 uygulamasını etkiler".into()],
+            }
         }
         "manage_service" => {
             let action = arg_str(args, "action")?;
-            let risk = if matches!(action, "start" | "enable") { Risk::Medium } else { Risk::High };
-            ToolPlan { title: format!("{} servisini {action}", p("name")), preview: format!("sudo systemctl {action} {}", quote(&p("name"))), risk, reasons: vec!["servisi etkiler".into()] }
+            let risk = if matches!(action, "start" | "enable") {
+                Risk::Medium
+            } else {
+                Risk::High
+            };
+            ToolPlan {
+                title: format!("{} servisini {action}", p("name")),
+                preview: format!("sudo systemctl {action} {}", quote(&p("name"))),
+                risk,
+                reasons: vec!["servisi etkiler".into()],
+            }
         }
         "install_packages" => {
-            let pkgs: Vec<String> = args["packages"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-            ToolPlan { title: format!("Paket kur: {}", pkgs.join(", ")), preview: format!("<paket yöneticisi> install {}", pkgs.join(" ")), risk: Risk::Medium, reasons: vec!["yazılım kurar (sudo)".into()] }
+            let pkgs: Vec<String> = args["packages"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            ToolPlan {
+                title: format!("Paket kur: {}", pkgs.join(", ")),
+                preview: format!("<paket yöneticisi> install {}", pkgs.join(" ")),
+                risk: Risk::Medium,
+                reasons: vec!["yazılım kurar (sudo)".into()],
+            }
         }
         "create_ssh_tunnel" => ToolPlan {
             title: "SSH tüneli oluştur".into(),
-            preview: format!("127.0.0.1:{} → {}:{}", args["local_port"], p("dest_host"), args["dest_port"]),
+            preview: format!(
+                "127.0.0.1:{} → {}:{}",
+                args["local_port"],
+                p("dest_host"),
+                args["dest_port"]
+            ),
             risk: Risk::Medium,
             reasons: vec!["yerel makinede port açar".into()],
         },
         "transfer_file" => ToolPlan {
-            title: if p("direction") == "upload" { "Dosya yükle".into() } else { "Dosya indir".into() },
+            title: if p("direction") == "upload" {
+                "Dosya yükle".into()
+            } else {
+                "Dosya indir".into()
+            },
             preview: format!("{} ⇄ {}", p("local_path"), p("remote_path")),
             risk: Risk::High,
             reasons: vec!["yerel dosya sistemine erişir".into()],
@@ -203,7 +309,9 @@ fn truncate(s: String) -> (String, bool) {
 async fn resolve_ai_path(s: &ServerSession, raw: &str, write: bool) -> AppResult<String> {
     validate::remote_path(raw)?;
     if raw.split('/').any(|seg| seg == "..") {
-        return Err(AppError::Validation("'..' içeren yollar AI araçlarında kabul edilmez".into()));
+        return Err(AppError::Validation(
+            "'..' içeren yollar AI araçlarında kabul edilmez".into(),
+        ));
     }
     let lexical = validate::normalize_remote(raw)?;
     let sftp = s.sftp().await?;
@@ -232,12 +340,16 @@ async fn resolve_ai_path(s: &ServerSession, raw: &str, write: bool) -> AppResult
     let resolved = resolved.ok_or_else(|| AppError::Validation("yol çözümlenemedi".into()))?;
     match sftp.symlink_metadata(resolved.clone()).await {
         Ok(meta) if meta.is_symlink() => {
-            return Err(AppError::Validation(format!("{resolved} sembolik bağ; AI araçları bağları izlemez")));
+            return Err(AppError::Validation(format!(
+                "{resolved} sembolik bağ; AI araçları bağları izlemez"
+            )));
         }
         Ok(_) => {}
         Err(e) => {
             let msg = e.to_string().to_lowercase();
-            let not_found = msg.contains("no such file") || msg.contains("not found") || msg.contains("nosuchfile");
+            let not_found = msg.contains("no such file")
+                || msg.contains("not found")
+                || msg.contains("nosuchfile");
             if !(write && not_found) {
                 return Err(e.into());
             }
@@ -249,7 +361,9 @@ async fn resolve_ai_path(s: &ServerSession, raw: &str, write: bool) -> AppResult
         validate::is_sensitive_read(&resolved) && !validate::is_sensitive_read(&lexical)
     };
     if escalated {
-        return Err(AppError::Validation(format!("yol gerçekte hassas bir konuma çözülüyor ({resolved}); işlem durduruldu")));
+        return Err(AppError::Validation(format!(
+            "yol gerçekte hassas bir konuma çözülüyor ({resolved}); işlem durduruldu"
+        )));
     }
     Ok(resolved)
 }
@@ -257,7 +371,11 @@ async fn resolve_ai_path(s: &ServerSession, raw: &str, write: bool) -> AppResult
 /// Execute a tool. Only called after the Permission Manager allowed it.
 pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<Value> {
     let s = &*ctx.session;
-    let opts = |secs: u64| ExecOptions { timeout: Duration::from_secs(secs), cancel: Some(ctx.cancel.clone()), stdin: None };
+    let opts = |secs: u64| ExecOptions {
+        timeout: Duration::from_secs(secs),
+        cancel: Some(ctx.cancel.clone()),
+        stdin: None,
+    };
     Ok(match name {
         "propose_plan" => json!({ "ok": true }),
         "list_directory" => {
@@ -276,7 +394,14 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
             json!({ "content": content, "truncated": truncated })
         }
         "search_remote_files" => {
-            let r = sftp::search(s, arg_str(args, "root")?, arg_str(args, "pattern")?, args["content"].as_bool().unwrap_or(false), 200).await?;
+            let r = sftp::search(
+                s,
+                arg_str(args, "root")?,
+                arg_str(args, "pattern")?,
+                args["content"].as_bool().unwrap_or(false),
+                200,
+            )
+            .await?;
             json!({ "matches": r })
         }
         "get_system_info" => serde_json::to_value(system::info(s).await?)?,
@@ -292,11 +417,23 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
         }
         "list_pm2_apps" => serde_json::to_value(pm2::status(s).await?)?,
         "get_pm2_logs" => {
-            let (t, _) = truncate(pm2::logs(s, arg_str(args, "name")?, args["lines"].as_u64().unwrap_or(100) as u32, "all").await?);
+            let (t, _) = truncate(
+                pm2::logs(
+                    s,
+                    arg_str(args, "name")?,
+                    args["lines"].as_u64().unwrap_or(100) as u32,
+                    "all",
+                )
+                .await?,
+            );
             json!({ "logs": t })
         }
-        "get_service_status" => json!({ "status": truncate(system::services::status(s, arg_str(args, "name")?).await?).0 }),
-        "get_service_logs" => json!({ "logs": truncate(system::services::logs(s, arg_str(args, "name")?, args["lines"].as_u64().unwrap_or(100) as u32).await?).0 }),
+        "get_service_status" => {
+            json!({ "status": truncate(system::services::status(s, arg_str(args, "name")?).await?).0 })
+        }
+        "get_service_logs" => {
+            json!({ "logs": truncate(system::services::logs(s, arg_str(args, "name")?, args["lines"].as_u64().unwrap_or(100) as u32).await?).0 })
+        }
         "list_listening_ports" => serde_json::to_value(network::tools::listening(s).await?)?,
         "create_directory" => {
             sftp::mkdir_p(s, arg_str(args, "path")?).await?;
@@ -307,7 +444,14 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
             let path = path.as_str();
             let content = args["content"].as_str().unwrap_or("").to_string();
             let create = name == "create_file";
-            let req = WriteRequest { path: path.into(), content, expected_sha256: None, force: !create, backup: !create, create_only: create };
+            let req = WriteRequest {
+                path: path.into(),
+                content,
+                expected_sha256: None,
+                force: !create,
+                backup: !create,
+                create_only: create,
+            };
             if create {
                 let parent = sftp::parent(&validate::normalize_remote(path)?);
                 let _ = sftp::mkdir_p(s, &parent).await;
@@ -326,7 +470,8 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
                 None => c.to_string(),
             };
             let out = if args["sudo"].as_bool().unwrap_or(false) {
-                s.exec_privileged(&login_shell(&script), opts(timeout)).await?
+                s.exec_privileged(&login_shell(&script), opts(timeout))
+                    .await?
             } else {
                 s.exec(&login_shell(&script), opts(timeout)).await?
             };
@@ -334,19 +479,42 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
             let (stderr, t2) = truncate(out.stderr);
             json!({ "exitCode": out.exit_code, "stdout": stdout, "stderr": stderr, "truncated": t1 || t2 || out.truncated, "durationMs": out.duration_ms })
         }
-        "pm2_manage" => json!({ "output": truncate(pm2::action(s, arg_str(args, "name")?, arg_str(args, "action")?).await?).0 }),
-        "manage_service" => json!({ "output": system::services::action(s, arg_str(args, "name")?, arg_str(args, "action")?).await? }),
+        "pm2_manage" => {
+            json!({ "output": truncate(pm2::action(s, arg_str(args, "name")?, arg_str(args, "action")?).await?).0 })
+        }
+        "manage_service" => {
+            json!({ "output": system::services::action(s, arg_str(args, "name")?, arg_str(args, "action")?).await? })
+        }
         "install_packages" => {
-            let pkgs: Vec<String> = args["packages"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+            let pkgs: Vec<String> = args["packages"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
             let info = system::info(s).await?;
-            let pm = info.package_manager.ok_or_else(|| AppError::Unsupported("paket yöneticisi algılanamadı".into()))?;
+            let pm = info
+                .package_manager
+                .ok_or_else(|| AppError::Unsupported("paket yöneticisi algılanamadı".into()))?;
             json!({ "output": truncate(system::packages::operate(s, &pm, "install", &pkgs).await?).0 })
         }
         "create_ssh_tunnel" => {
-            let local_port = args["local_port"].as_u64().filter(|p| *p > 0 && *p < 65536).ok_or_else(|| AppError::Validation("geçersiz yerel port".into()))? as u16;
-            let dest_port = args["dest_port"].as_u64().filter(|p| *p > 0 && *p < 65536).ok_or_else(|| AppError::Validation("geçersiz hedef port".into()))? as u16;
+            let local_port = args["local_port"]
+                .as_u64()
+                .filter(|p| *p > 0 && *p < 65536)
+                .ok_or_else(|| AppError::Validation("geçersiz yerel port".into()))?
+                as u16;
+            let dest_port = args["dest_port"]
+                .as_u64()
+                .filter(|p| *p > 0 && *p < 65536)
+                .ok_or_else(|| AppError::Validation("geçersiz hedef port".into()))?
+                as u16;
             if !TunnelManager::local_port_free("127.0.0.1", local_port).await {
-                return Err(AppError::Conflict(format!("yerel port {local_port} kullanımda")));
+                return Err(AppError::Conflict(format!(
+                    "yerel port {local_port} kullanımda"
+                )));
             }
             let cfg = TunnelConfig {
                 id: String::new(),
@@ -369,9 +537,13 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
             let local = arg_str(args, "local_path")?;
             let remote = arg_str(args, "remote_path")?;
             let ids = if arg_str(args, "direction")? == "upload" {
-                ctx.transfers.upload(&s.server_id, &[local.to_string()], remote).await?
+                ctx.transfers
+                    .upload(&s.server_id, &[local.to_string()], remote)
+                    .await?
             } else {
-                ctx.transfers.download(&s.server_id, &[remote.to_string()], local).await?
+                ctx.transfers
+                    .download(&s.server_id, &[remote.to_string()], local)
+                    .await?
             };
             json!({ "queued": ids.len(), "note": "Aktarım kuyruğa alındı; ilerleme Dosya Yöneticisi'nde görünür." })
         }
@@ -393,15 +565,75 @@ mod tests {
 
     #[test]
     fn command_risk_flows_through() {
-        assert_eq!(plan("execute_command", &json!({ "command": "ls /" })).unwrap().risk, Risk::ReadOnly);
-        assert_eq!(plan("execute_command", &json!({ "command": "ls /", "sudo": true })).unwrap().risk, Risk::Medium);
-        assert_eq!(plan("execute_command", &json!({ "command": "rm -rf /" })).unwrap().risk, Risk::Blocked);
-        assert_eq!(plan("write_file", &json!({ "path": "/etc/nginx/nginx.conf", "content": "" })).unwrap().risk, Risk::High);
+        assert_eq!(
+            plan("execute_command", &json!({ "command": "ls /" }))
+                .unwrap()
+                .risk,
+            Risk::ReadOnly
+        );
+        assert_eq!(
+            plan(
+                "execute_command",
+                &json!({ "command": "ls /", "sudo": true })
+            )
+            .unwrap()
+            .risk,
+            Risk::Medium
+        );
+        assert_eq!(
+            plan("execute_command", &json!({ "command": "rm -rf /" }))
+                .unwrap()
+                .risk,
+            Risk::Blocked
+        );
+        assert_eq!(
+            plan(
+                "write_file",
+                &json!({ "path": "/etc/nginx/nginx.conf", "content": "" })
+            )
+            .unwrap()
+            .risk,
+            Risk::High
+        );
         assert!(plan("nope", &json!({})).is_err());
-        assert_eq!(plan("create_file", &json!({ "path": "/tmp/../etc/cron.d/x", "content": "" })).unwrap().risk, Risk::High);
-        assert_eq!(plan("create_file", &json!({ "path": "/home/u/.ssh/authorized_keys", "content": "" })).unwrap().risk, Risk::High);
-        assert_eq!(plan("create_file", &json!({ "path": "/var/www/test/x.py", "content": "" })).unwrap().risk, Risk::Low);
-        assert_eq!(plan("read_file", &json!({ "path": "/srv/app/.env" })).unwrap().risk, Risk::Medium);
-        assert_eq!(plan("read_file", &json!({ "path": "/srv/app/main.py" })).unwrap().risk, Risk::ReadOnly);
+        assert_eq!(
+            plan(
+                "create_file",
+                &json!({ "path": "/tmp/../etc/cron.d/x", "content": "" })
+            )
+            .unwrap()
+            .risk,
+            Risk::High
+        );
+        assert_eq!(
+            plan(
+                "create_file",
+                &json!({ "path": "/home/u/.ssh/authorized_keys", "content": "" })
+            )
+            .unwrap()
+            .risk,
+            Risk::High
+        );
+        assert_eq!(
+            plan(
+                "create_file",
+                &json!({ "path": "/var/www/test/x.py", "content": "" })
+            )
+            .unwrap()
+            .risk,
+            Risk::Low
+        );
+        assert_eq!(
+            plan("read_file", &json!({ "path": "/srv/app/.env" }))
+                .unwrap()
+                .risk,
+            Risk::Medium
+        );
+        assert_eq!(
+            plan("read_file", &json!({ "path": "/srv/app/main.py" }))
+                .unwrap()
+                .risk,
+            Risk::ReadOnly
+        );
     }
 }

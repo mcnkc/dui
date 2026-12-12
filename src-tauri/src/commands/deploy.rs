@@ -22,9 +22,23 @@ pub async fn deployment_delete(state: State<'_>, id: String) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub async fn deployment_run(state: State<'_>, id: String, rollback_to: Option<String>) -> AppResult<String> {
-    let token = state.op_token(Some(&format!("deploy:{id}"))).unwrap_or_default();
-    deployment::run(state.conn.clone(), state.db.clone(), state.emitter.clone(), id, rollback_to, token).await
+pub async fn deployment_run(
+    state: State<'_>,
+    id: String,
+    rollback_to: Option<String>,
+) -> AppResult<String> {
+    let token = state
+        .op_token(Some(&format!("deploy:{id}")))
+        .unwrap_or_default();
+    deployment::run(
+        state.conn.clone(),
+        state.db.clone(),
+        state.emitter.clone(),
+        id,
+        rollback_to,
+        token,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -38,6 +52,10 @@ pub async fn deployment_runs(state: State<'_>, id: String) -> AppResult<Vec<Depl
 }
 
 #[tauri::command]
-pub async fn git_branches(state: State<'_>, server_id: String, repo_url: String) -> AppResult<Vec<String>> {
+pub async fn git_branches(
+    state: State<'_>,
+    server_id: String,
+    repo_url: String,
+) -> AppResult<Vec<String>> {
     deployment::remote_branches(&*session(&state, &server_id).await?, &repo_url).await
 }

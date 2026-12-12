@@ -25,19 +25,31 @@ fn map(r: &Row) -> rusqlite::Result<Deployment> {
 }
 
 pub fn list(c: &Connection, server_id: &str) -> AppResult<Vec<Deployment>> {
-    let mut st = c.prepare(&format!("SELECT {COLS} FROM deployments WHERE server_id=?1 ORDER BY name"))?;
-    let rows = st.query_map([server_id], map)?.collect::<Result<Vec<_>, _>>()?;
+    let mut st = c.prepare(&format!(
+        "SELECT {COLS} FROM deployments WHERE server_id=?1 ORDER BY name"
+    ))?;
+    let rows = st
+        .query_map([server_id], map)?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 pub fn get(c: &Connection, id: &str) -> AppResult<Deployment> {
-    c.query_row(&format!("SELECT {COLS} FROM deployments WHERE id=?1"), [id], map)
-        .optional()?
-        .ok_or_else(|| AppError::NotFound(format!("dağıtım {id}")))
+    c.query_row(
+        &format!("SELECT {COLS} FROM deployments WHERE id=?1"),
+        [id],
+        map,
+    )
+    .optional()?
+    .ok_or_else(|| AppError::NotFound(format!("dağıtım {id}")))
 }
 
 pub fn upsert(c: &Connection, d: &Deployment) -> AppResult<String> {
-    let id = if d.id.is_empty() { new_id() } else { d.id.clone() };
+    let id = if d.id.is_empty() {
+        new_id()
+    } else {
+        d.id.clone()
+    };
     let ts = now();
     c.execute(
         &format!("INSERT INTO deployments ({COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)
@@ -79,11 +91,19 @@ pub fn start_run(c: &Connection, deployment_id: &str) -> AppResult<String> {
 }
 
 pub fn append_log(c: &Connection, run_id: &str, text: &str) -> AppResult<()> {
-    c.execute("UPDATE deployment_runs SET log = log || ?2 WHERE id=?1", params![run_id, text])?;
+    c.execute(
+        "UPDATE deployment_runs SET log = log || ?2 WHERE id=?1",
+        params![run_id, text],
+    )?;
     Ok(())
 }
 
-pub fn finish_run(c: &Connection, run_id: &str, status: &str, commit: Option<&str>) -> AppResult<()> {
+pub fn finish_run(
+    c: &Connection,
+    run_id: &str,
+    status: &str,
+    commit: Option<&str>,
+) -> AppResult<()> {
     c.execute(
         "UPDATE deployment_runs SET status=?2, commit_hash=COALESCE(?3, commit_hash), finished_at=?4 WHERE id=?1",
         params![run_id, status, commit, now()],
@@ -114,6 +134,9 @@ pub fn runs(c: &Connection, deployment_id: &str, limit: u32) -> AppResult<Vec<De
 
 /// Mark runs left in `running` state by a crash as failed.
 pub fn fail_stale_runs(c: &Connection) -> AppResult<()> {
-    c.execute("UPDATE deployment_runs SET status='interrupted', finished_at=?1 WHERE status='running'", [now()])?;
+    c.execute(
+        "UPDATE deployment_runs SET status='interrupted', finished_at=?1 WHERE status='running'",
+        [now()],
+    )?;
     Ok(())
 }

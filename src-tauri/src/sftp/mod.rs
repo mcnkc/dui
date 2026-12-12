@@ -117,15 +117,24 @@ pub async fn list_dir(s: &ServerSession, path: &str) -> AppResult<Vec<FileEntry>
         let meta = e.metadata();
         let mut entry = entry_from(name, full.clone(), &meta);
         if entry.kind == EntryKind::Symlink {
-            entry.link_target = sftp.read_link(full.clone()).await.ok().map(|t| t.to_string());
-            entry.target_is_dir = sftp.metadata(full).await.map(|m| m.is_dir()).unwrap_or(false);
+            entry.link_target = sftp
+                .read_link(full.clone())
+                .await
+                .ok()
+                .map(|t| t.to_string());
+            entry.target_is_dir = sftp
+                .metadata(full)
+                .await
+                .map(|m| m.is_dir())
+                .unwrap_or(false);
         }
         out.push(entry);
     }
     out.sort_by(|a, b| {
         let ad = a.kind == EntryKind::Dir || a.target_is_dir;
         let bd = b.kind == EntryKind::Dir || b.target_is_dir;
-        bd.cmp(&ad).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        bd.cmp(&ad)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     Ok(out)
 }
@@ -137,8 +146,16 @@ pub async fn stat(s: &ServerSession, path: &str) -> AppResult<FileEntry> {
     let name = path.rsplit('/').next().unwrap_or("/").to_string();
     let mut e = entry_from(name, path.clone(), &meta);
     if e.kind == EntryKind::Symlink {
-        e.link_target = sftp.read_link(path.clone()).await.ok().map(|t| t.to_string());
-        e.target_is_dir = sftp.metadata(path).await.map(|m| m.is_dir()).unwrap_or(false);
+        e.link_target = sftp
+            .read_link(path.clone())
+            .await
+            .ok()
+            .map(|t| t.to_string());
+        e.target_is_dir = sftp
+            .metadata(path)
+            .await
+            .map(|m| m.is_dir())
+            .unwrap_or(false);
     }
     Ok(e)
 }
@@ -167,14 +184,21 @@ pub async fn read_text(s: &ServerSession, path: &str) -> AppResult<FileContent> 
     }
     let size = meta.size.unwrap_or(0);
     if size > MAX_EDIT_SIZE {
-        return Err(AppError::Validation(format!("dosya düzenleyici için çok büyük ({} MB üstü)", MAX_EDIT_SIZE / 1024 / 1024)));
+        return Err(AppError::Validation(format!(
+            "dosya düzenleyici için çok büyük ({} MB üstü)",
+            MAX_EDIT_SIZE / 1024 / 1024
+        )));
     }
     let data = sftp.read(path.clone()).await?;
     let sha = sha256_hex(&data);
     let binary = data.iter().take(8000).any(|b| *b == 0) || std::str::from_utf8(&data).is_err();
     Ok(FileContent {
         path,
-        content: if binary { String::new() } else { String::from_utf8(data).unwrap_or_default() },
+        content: if binary {
+            String::new()
+        } else {
+            String::from_utf8(data).unwrap_or_default()
+        },
         binary,
         size,
         mtime: meta.mtime,
@@ -226,7 +250,9 @@ pub async fn write_text(s: &ServerSession, req: &WriteRequest) -> AppResult<Writ
         if !req.force {
             if let Some(exp) = &req.expected_sha256 {
                 if *exp != sha256_hex(&current) {
-                    return Err(AppError::Conflict("dosya siz açtıktan sonra sunucuda değişti".into()));
+                    return Err(AppError::Conflict(
+                        "dosya siz açtıktan sonra sunucuda değişti".into(),
+                    ));
                 }
             } else {
                 return Err(AppError::Conflict("dosya zaten mevcut".into()));
@@ -240,15 +266,26 @@ pub async fn write_text(s: &ServerSession, req: &WriteRequest) -> AppResult<Writ
         }
     }
     let name = path.rsplit('/').next().unwrap_or("file");
-    let tmp = join(&parent(&path), &format!(".{name}.dui-tmp-{}", &crate::models::new_id()[..8]));
+    let tmp = join(
+        &parent(&path),
+        &format!(".{name}.dui-tmp-{}", &crate::models::new_id()[..8]),
+    );
     {
-        let mut f = sftp.open_with_flags(tmp.clone(), OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE).await?;
+        let mut f = sftp
+            .open_with_flags(
+                tmp.clone(),
+                OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
+            )
+            .await?;
         f.write_all(req.content.as_bytes()).await?;
         f.flush().await?;
         f.shutdown().await.ok();
     }
     if let Some(p) = orig_perms {
-        let attrs = FileAttributes { permissions: Some(p), ..FileAttributes::empty() };
+        let attrs = FileAttributes {
+            permissions: Some(p),
+            ..FileAttributes::empty()
+        };
         let _ = sftp.set_metadata(tmp.clone(), attrs).await;
     }
     let renamed = matches!(sftp.posix_rename(tmp.clone(), path.clone()).await, Ok(true));
@@ -260,7 +297,12 @@ pub async fn write_text(s: &ServerSession, req: &WriteRequest) -> AppResult<Writ
         }
     }
     let meta = sftp.metadata(path).await?;
-    Ok(WriteResult { sha256: sha256_hex(req.content.as_bytes()), mtime: meta.mtime, size: meta.size.unwrap_or(0), backup_path })
+    Ok(WriteResult {
+        sha256: sha256_hex(req.content.as_bytes()),
+        mtime: meta.mtime,
+        size: meta.size.unwrap_or(0),
+        backup_path,
+    })
 }
 
 pub async fn mkdir(s: &ServerSession, path: &str) -> AppResult<()> {
@@ -271,7 +313,12 @@ pub async fn mkdir(s: &ServerSession, path: &str) -> AppResult<()> {
 
 pub async fn mkdir_p(s: &ServerSession, path: &str) -> AppResult<()> {
     let path = validate::normalize_remote(path)?;
-    s.exec(&cmd("mkdir", &["-p", "--", &path]), ExecOptions::timeout(30)).await?.check()?;
+    s.exec(
+        &cmd("mkdir", &["-p", "--", &path]),
+        ExecOptions::timeout(30),
+    )
+    .await?
+    .check()?;
     Ok(())
 }
 
@@ -280,11 +327,15 @@ pub async fn delete(s: &ServerSession, paths: &[String]) -> AppResult<()> {
     for p in paths {
         let n = validate::normalize_remote(p)?;
         if validate::is_protected_path(&n) {
-            return Err(AppError::Validation(format!("{n} korumalı bir sistem dizini; silinemez")));
+            return Err(AppError::Validation(format!(
+                "{n} korumalı bir sistem dizini; silinemez"
+            )));
         }
         args.push(n);
     }
-    s.exec(&cmd("rm", &args), ExecOptions::timeout(300)).await?.check()?;
+    s.exec(&cmd("rm", &args), ExecOptions::timeout(300))
+        .await?
+        .check()?;
     Ok(())
 }
 
@@ -303,7 +354,12 @@ pub async fn rename(s: &ServerSession, from: &str, to: &str) -> AppResult<()> {
 }
 
 /// Move or copy several entries into a destination directory.
-pub async fn transfer_within(s: &ServerSession, paths: &[String], dest_dir: &str, copy: bool) -> AppResult<()> {
+pub async fn transfer_within(
+    s: &ServerSession,
+    paths: &[String],
+    dest_dir: &str,
+    copy: bool,
+) -> AppResult<()> {
     let dest = validate::normalize_remote(dest_dir)?;
     let mut args: Vec<String> = if copy { vec!["-a".into()] } else { vec![] };
     args.push("-n".into());
@@ -316,11 +372,22 @@ pub async fn transfer_within(s: &ServerSession, paths: &[String], dest_dir: &str
         args.push(n);
     }
     args.push(dest);
-    s.exec(&cmd(if copy { "cp" } else { "mv" }, &args), ExecOptions::timeout(600)).await?.check()?;
+    s.exec(
+        &cmd(if copy { "cp" } else { "mv" }, &args),
+        ExecOptions::timeout(600),
+    )
+    .await?
+    .check()?;
     Ok(())
 }
 
-pub async fn chmod(s: &ServerSession, paths: &[String], mode: &str, recursive: bool, sudo: bool) -> AppResult<()> {
+pub async fn chmod(
+    s: &ServerSession,
+    paths: &[String],
+    mode: &str,
+    recursive: bool,
+    sudo: bool,
+) -> AppResult<()> {
     validate::octal_mode(mode)?;
     let mut args: Vec<String> = Vec::new();
     if recursive {
@@ -331,17 +398,29 @@ pub async fn chmod(s: &ServerSession, paths: &[String], mode: &str, recursive: b
     for p in paths {
         let n = validate::normalize_remote(p)?;
         if recursive && validate::is_protected_path(&n) {
-            return Err(AppError::Validation(format!("{n} üzerinde özyinelemeli değişiklik engellendi")));
+            return Err(AppError::Validation(format!(
+                "{n} üzerinde özyinelemeli değişiklik engellendi"
+            )));
         }
         args.push(n);
     }
     let c = cmd("chmod", &args);
-    let out = if sudo { s.exec_privileged(&c, ExecOptions::timeout(120)).await? } else { s.exec(&c, ExecOptions::timeout(120)).await? };
+    let out = if sudo {
+        s.exec_privileged(&c, ExecOptions::timeout(120)).await?
+    } else {
+        s.exec(&c, ExecOptions::timeout(120)).await?
+    };
     out.check()?;
     Ok(())
 }
 
-pub async fn chown(s: &ServerSession, paths: &[String], owner: &str, group: Option<&str>, recursive: bool) -> AppResult<()> {
+pub async fn chown(
+    s: &ServerSession,
+    paths: &[String],
+    owner: &str,
+    group: Option<&str>,
+    recursive: bool,
+) -> AppResult<()> {
     validate::identifier("kullanıcı", owner)?;
     if let Some(g) = group {
         validate::identifier("grup", g)?;
@@ -359,11 +438,15 @@ pub async fn chown(s: &ServerSession, paths: &[String], owner: &str, group: Opti
     for p in paths {
         let n = validate::normalize_remote(p)?;
         if recursive && validate::is_protected_path(&n) {
-            return Err(AppError::Validation(format!("{n} üzerinde özyinelemeli değişiklik engellendi")));
+            return Err(AppError::Validation(format!(
+                "{n} üzerinde özyinelemeli değişiklik engellendi"
+            )));
         }
         args.push(n);
     }
-    s.exec_privileged(&cmd("chown", &args), ExecOptions::timeout(120)).await?.check()?;
+    s.exec_privileged(&cmd("chown", &args), ExecOptions::timeout(120))
+        .await?
+        .check()?;
     Ok(())
 }
 
@@ -372,7 +455,12 @@ pub async fn symlink(s: &ServerSession, target: &str, link_path: &str) -> AppRes
     if target.is_empty() || target.contains('\0') {
         return Err(AppError::Validation("geçersiz hedef".into()));
     }
-    s.exec(&cmd("ln", &["-s", "--", target, &link_path]), ExecOptions::timeout(30)).await?.check()?;
+    s.exec(
+        &cmd("ln", &["-s", "--", target, &link_path]),
+        ExecOptions::timeout(30),
+    )
+    .await?
+    .check()?;
     Ok(())
 }
 
@@ -384,7 +472,12 @@ pub enum ArchiveFormat {
     Tar,
 }
 
-pub async fn compress(s: &ServerSession, paths: &[String], dest: &str, format: ArchiveFormat) -> AppResult<()> {
+pub async fn compress(
+    s: &ServerSession,
+    paths: &[String],
+    dest: &str,
+    format: ArchiveFormat,
+) -> AppResult<()> {
     let dest = validate::normalize_remote(dest)?;
     if paths.is_empty() {
         return Err(AppError::Validation("öğe seçilmedi".into()));
@@ -394,17 +487,39 @@ pub async fn compress(s: &ServerSession, paths: &[String], dest: &str, format: A
     for p in paths {
         let n = validate::normalize_remote(p)?;
         if parent(&n) != base {
-            return Err(AppError::Validation("tüm öğeler aynı dizinde olmalı".into()));
+            return Err(AppError::Validation(
+                "tüm öğeler aynı dizinde olmalı".into(),
+            ));
         }
         names.push(n.rsplit('/').next().unwrap_or_default().to_string());
     }
     let quoted: Vec<String> = names.iter().map(|n| quote(n)).collect();
     let script = match format {
-        ArchiveFormat::Zip => format!("cd {} && zip -rq {} -- {}", quote(&base), quote(&dest), quoted.join(" ")),
-        ArchiveFormat::TarGz => format!("cd {} && tar -czf {} -- {}", quote(&base), quote(&dest), quoted.join(" ")),
-        ArchiveFormat::Tar => format!("cd {} && tar -cf {} -- {}", quote(&base), quote(&dest), quoted.join(" ")),
+        ArchiveFormat::Zip => format!(
+            "cd {} && zip -rq {} -- {}",
+            quote(&base),
+            quote(&dest),
+            quoted.join(" ")
+        ),
+        ArchiveFormat::TarGz => format!(
+            "cd {} && tar -czf {} -- {}",
+            quote(&base),
+            quote(&dest),
+            quoted.join(" ")
+        ),
+        ArchiveFormat::Tar => format!(
+            "cd {} && tar -cf {} -- {}",
+            quote(&base),
+            quote(&dest),
+            quoted.join(" ")
+        ),
     };
-    s.exec(&format!("sh -c {}", quote(&script)), ExecOptions::timeout(1800)).await?.check()?;
+    s.exec(
+        &format!("sh -c {}", quote(&script)),
+        ExecOptions::timeout(1800),
+    )
+    .await?
+    .check()?;
     Ok(())
 }
 
@@ -427,7 +542,13 @@ pub async fn extract(s: &ServerSession, archive: &str, dest_dir: &str) -> AppRes
     Ok(())
 }
 
-pub async fn search(s: &ServerSession, root: &str, pattern: &str, content: bool, max: u32) -> AppResult<Vec<String>> {
+pub async fn search(
+    s: &ServerSession,
+    root: &str,
+    pattern: &str,
+    content: bool,
+    max: u32,
+) -> AppResult<Vec<String>> {
     let root = validate::normalize_remote(root)?;
     if pattern.is_empty() || pattern.len() > 256 {
         return Err(AppError::Validation("geçersiz arama".into()));
@@ -437,14 +558,36 @@ pub async fn search(s: &ServerSession, root: &str, pattern: &str, content: bool,
     } else {
         format!("find {} -xdev -iname {} -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | head -n {}", quote(&root), quote(&format!("*{pattern}*")), max)
     };
-    let out = s.exec(&format!("sh -c {}", quote(&script)), ExecOptions::timeout(120)).await?;
-    Ok(out.stdout.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
+    let out = s
+        .exec(
+            &format!("sh -c {}", quote(&script)),
+            ExecOptions::timeout(120),
+        )
+        .await?;
+    Ok(out
+        .stdout
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 pub async fn dir_size(s: &ServerSession, path: &str) -> AppResult<u64> {
     let path = validate::normalize_remote(path)?;
-    let out = s.exec(&format!("du -sb -- {} 2>/dev/null", quote(&path)), ExecOptions::timeout(300)).await?;
-    out.stdout.split_whitespace().next().and_then(|n| n.parse().ok()).ok_or(AppError::Command { code: out.exit_code, stderr: out.stderr })
+    let out = s
+        .exec(
+            &format!("du -sb -- {} 2>/dev/null", quote(&path)),
+            ExecOptions::timeout(300),
+        )
+        .await?;
+    out.stdout
+        .split_whitespace()
+        .next()
+        .and_then(|n| n.parse().ok())
+        .ok_or(AppError::Command {
+            code: out.exit_code,
+            stderr: out.stderr,
+        })
 }
 
 pub async fn checksum(s: &ServerSession, path: &str, algo: &str) -> AppResult<String> {
@@ -456,8 +599,16 @@ pub async fn checksum(s: &ServerSession, path: &str, algo: &str) -> AppResult<St
         "sha512" => "sha512sum",
         _ => return Err(AppError::Validation("desteklenmeyen algoritma".into())),
     };
-    let out = s.exec(&cmd(prog, &["--", &path]), ExecOptions::timeout(600)).await?.check()?;
-    Ok(out.stdout.split_whitespace().next().unwrap_or_default().to_string())
+    let out = s
+        .exec(&cmd(prog, &["--", &path]), ExecOptions::timeout(600))
+        .await?
+        .check()?;
+    Ok(out
+        .stdout
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -468,7 +619,12 @@ pub struct IdNames {
 }
 
 pub async fn id_names(s: &ServerSession) -> AppResult<IdNames> {
-    let out = s.exec("getent passwd | cut -d: -f1,3; echo ---; getent group | cut -d: -f1,3", ExecOptions::timeout(20)).await?;
+    let out = s
+        .exec(
+            "getent passwd | cut -d: -f1,3; echo ---; getent group | cut -d: -f1,3",
+            ExecOptions::timeout(20),
+        )
+        .await?;
     let mut res = IdNames::default();
     let mut groups = false;
     for line in out.stdout.lines() {

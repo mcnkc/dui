@@ -25,7 +25,11 @@ export function Tabs({
   className?: string;
 }) {
   return (
-    <T.Root value={value} onValueChange={onValueChange} className={cn("flex min-h-0 flex-1 flex-col", className)}>
+    <T.Root
+      value={value}
+      onValueChange={onValueChange}
+      className={cn("flex min-h-0 flex-1 flex-col", className)}
+    >
       <div className="tabs items-center">
         <T.List className="flex gap-0.5" aria-label="Sekmeler">
           {tabs.map((t) => (
@@ -43,7 +47,15 @@ export function Tabs({
   );
 }
 
-export function TabPanel({ value, children, className }: { value: string; children: ReactNode; className?: string }) {
+export function TabPanel({
+  value,
+  children,
+  className,
+}: {
+  value: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <T.Content value={value} className={cn("min-h-0 flex-1 overflow-auto outline-none", className)}>
       {children}

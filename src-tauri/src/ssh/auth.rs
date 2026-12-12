@@ -7,7 +7,11 @@ use russh::client::Handle;
 use russh::keys::PrivateKeyWithHashAlg;
 use std::sync::Arc;
 
-pub async fn authenticate(handle: &mut Handle<ClientHandler>, profile: &ServerProfile, secret: Option<&str>) -> AppResult<()> {
+pub async fn authenticate(
+    handle: &mut Handle<ClientHandler>,
+    profile: &ServerProfile,
+    secret: Option<&str>,
+) -> AppResult<()> {
     let user = profile.username.clone();
     let ok = match profile.auth_type {
         AuthType::Password => {
@@ -15,10 +19,15 @@ pub async fn authenticate(handle: &mut Handle<ClientHandler>, profile: &ServerPr
             handle.authenticate_password(user, pw).await?.success()
         }
         AuthType::Key => {
-            let path = profile.key_path.as_deref().ok_or_else(|| AppError::AuthFailed("anahtar dosyası yok".into()))?;
+            let path = profile
+                .key_path
+                .as_deref()
+                .ok_or_else(|| AppError::AuthFailed("anahtar dosyası yok".into()))?;
             let path = expand_home(path);
             let key = russh::keys::load_secret_key(&path, secret.filter(|s| !s.is_empty()))
-                .map_err(|e| AppError::AuthFailed(format!("anahtar okunamadı ({}): {e}", path.display())))?;
+                .map_err(|e| {
+                    AppError::AuthFailed(format!("anahtar okunamadı ({}): {e}", path.display()))
+                })?;
             let hash = handle.best_supported_rsa_hash().await?.flatten();
             handle
                 .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
@@ -30,7 +39,9 @@ pub async fn authenticate(handle: &mut Handle<ClientHandler>, profile: &ServerPr
     if ok {
         Ok(())
     } else {
-        Err(AppError::AuthFailed("sunucu kimlik bilgilerini reddetti".into()))
+        Err(AppError::AuthFailed(
+            "sunucu kimlik bilgilerini reddetti".into(),
+        ))
     }
 }
 
@@ -53,7 +64,9 @@ async fn agent_auth(handle: &mut Handle<ClientHandler>, user: &str) -> AppResult
 
 #[cfg(windows)]
 async fn agent_auth(handle: &mut Handle<ClientHandler>, user: &str) -> AppResult<bool> {
-    match russh::keys::agent::client::AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await {
+    match russh::keys::agent::client::AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
+        .await
+    {
         Ok(mut agent) => try_agent(handle, user, &mut agent).await,
         Err(_) => {
             let mut agent = russh::keys::agent::client::AgentClient::connect_pageant()
@@ -64,18 +77,28 @@ async fn agent_auth(handle: &mut Handle<ClientHandler>, user: &str) -> AppResult
     }
 }
 
-async fn try_agent<S>(handle: &mut Handle<ClientHandler>, user: &str, agent: &mut russh::keys::agent::client::AgentClient<S>) -> AppResult<bool>
+async fn try_agent<S>(
+    handle: &mut Handle<ClientHandler>,
+    user: &str,
+    agent: &mut russh::keys::agent::client::AgentClient<S>,
+) -> AppResult<bool>
 where
     S: russh::keys::agent::client::AgentStream + Send + Unpin + 'static,
 {
-    let ids = agent.request_identities().await.map_err(|e| AppError::AuthFailed(format!("ajan anahtarları alınamadı: {e}")))?;
+    let ids = agent
+        .request_identities()
+        .await
+        .map_err(|e| AppError::AuthFailed(format!("ajan anahtarları alınamadı: {e}")))?;
     if ids.is_empty() {
         return Err(AppError::AuthFailed("SSH ajanında anahtar yok".into()));
     }
     let hash = handle.best_supported_rsa_hash().await?.flatten();
     for id in ids {
         let key = id.public_key().into_owned();
-        match handle.authenticate_publickey_with(user, key, hash, agent).await {
+        match handle
+            .authenticate_publickey_with(user, key, hash, agent)
+            .await
+        {
             Ok(r) if r.success() => return Ok(true),
             _ => continue,
         }

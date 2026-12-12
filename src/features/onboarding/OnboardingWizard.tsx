@@ -9,7 +9,15 @@ import { cn } from "@/lib/cn";
 import { settingsApi } from "@/services/general";
 import { useServers } from "@/stores/servers";
 import type { AiMode, ServerInput, ServerProfile } from "@/types";
-import { AiKeyStep, CompleteStep, PermissionStep, ServerStep, WelcomeStep, WorkspaceStep, type WorkspacePrefs } from "./steps";
+import {
+  AiKeyStep,
+  CompleteStep,
+  PermissionStep,
+  ServerStep,
+  WelcomeStep,
+  WorkspaceStep,
+  type WorkspacePrefs,
+} from "./steps";
 
 const STEPS = ["Hoş geldiniz", "Sunucu", "DUI AI", "İzinler", "Çalışma alanı", "Doğrulama"];
 
@@ -53,7 +61,13 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     await settingsApi.set("onboarding.step", 0);
     await settingsApi.set("ai.defaultMode", st.mode);
     await settingsApi.set("monitoring.intervalSec", st.prefs.intervalSec);
-    localStorage.setItem("dui-ui", JSON.stringify({ state: { sidebarOpen: st.prefs.sidebarOpen, aiOpen: st.prefs.aiOpen, page: "overview" }, version: 0 }));
+    localStorage.setItem(
+      "dui-ui",
+      JSON.stringify({
+        state: { sidebarOpen: st.prefs.sidebarOpen, aiOpen: st.prefs.aiOpen, page: "overview" },
+        version: 0,
+      }),
+    );
     if (st.saved) useServers.getState().setActive(st.saved.id);
     await qc.invalidateQueries();
     onDone();

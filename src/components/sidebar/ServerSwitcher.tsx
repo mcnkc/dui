@@ -71,7 +71,9 @@ export function ServerSwitcher() {
             </span>
             <span className="sr">
               <span className="mono">{server ? maskHost(server.host) : "Eklemek için tıklayın"}</span>
-              <span className="mono">{connected && status?.latencyMs != null ? `${status.latencyMs} ms` : ""}</span>
+              <span className="mono">
+                {connected && status?.latencyMs != null ? `${status.latencyMs} ms` : ""}
+              </span>
             </span>
           </span>
           <ChevronsUpDown className="tx" />
@@ -83,7 +85,11 @@ export function ServerSwitcher() {
             <M.Group key={group}>
               <M.Label className="cpg !px-2.5 !pt-2">{group}</M.Label>
               {list.map((s) => (
-                <M.Item key={s.id} className={cn("menu-item", s.id === server?.id && "!bg-s3 !text-t1")} onSelect={() => select(s)}>
+                <M.Item
+                  key={s.id}
+                  className={cn("menu-item", s.id === server?.id && "!bg-s3 !text-t1")}
+                  onSelect={() => select(s)}
+                >
                   <b className={cn("dot", dotClass(statuses[s.id]))} />
                   <span className="min-w-0 flex-1 truncate">{s.name}</span>
                   {s.favorite && <Star className="!size-3 text-t3" />}
@@ -96,7 +102,10 @@ export function ServerSwitcher() {
           {server && (
             <>
               {connected ? (
-                <M.Item className="menu-item" onSelect={() => serversApi.disconnect(server.id).catch((e) => toast.err("Hata", String(e)))}>
+                <M.Item
+                  className="menu-item"
+                  onSelect={() => serversApi.disconnect(server.id).catch((e) => toast.err("Hata", String(e)))}
+                >
                   <Unplug /> Bağlantıyı kes
                 </M.Item>
               ) : (

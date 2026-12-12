@@ -8,7 +8,9 @@ import { useActiveServer } from "./useActiveServer";
 export function useServerQuery<T>(
   key: readonly unknown[],
   fn: (serverId: string) => Promise<T>,
-  opts?: Omit<UseQueryOptions<T, Error, T, readonly unknown[]>, "queryKey" | "queryFn" | "enabled"> & { enabled?: boolean },
+  opts?: Omit<UseQueryOptions<T, Error, T, readonly unknown[]>, "queryKey" | "queryFn" | "enabled"> & {
+    enabled?: boolean;
+  },
 ) {
   const { serverId, connected } = useActiveServer();
   return useQuery({

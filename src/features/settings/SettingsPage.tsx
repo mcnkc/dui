@@ -24,7 +24,12 @@ export default function SettingsPage() {
       <nav className="navs w-[200px] flex-none" aria-label="Ayar bölümleri">
         <h1 className="title mb-4">Ayarlar</h1>
         {SECTIONS.map((s) => (
-          <button key={s.id} className={cn("nav", sec === s.id && "on")} onClick={() => setSec(s.id)} aria-current={sec === s.id ? "page" : undefined}>
+          <button
+            key={s.id}
+            className={cn("nav", sec === s.id && "on")}
+            onClick={() => setSec(s.id)}
+            aria-current={sec === s.id ? "page" : undefined}
+          >
             <s.icon />
             <span>{s.label}</span>
           </button>

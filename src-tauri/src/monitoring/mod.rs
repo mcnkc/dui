@@ -69,11 +69,18 @@ impl Default for Monitor {
 
 impl Monitor {
     pub fn new() -> Self {
-        Self { prev: Mutex::new(HashMap::new()) }
+        Self {
+            prev: Mutex::new(HashMap::new()),
+        }
     }
 
     pub async fn sample(&self, s: &ServerSession) -> AppResult<Metrics> {
-        let out = s.exec(&format!("sh -c {}", quote(SAMPLE_SCRIPT)), ExecOptions::timeout(15)).await?;
+        let out = s
+            .exec(
+                &format!("sh -c {}", quote(SAMPLE_SCRIPT)),
+                ExecOptions::timeout(15),
+            )
+            .await?;
         let (mut m, raw) = parse(&out.stdout);
         let now = Instant::now();
         let mut prev = self.prev.lock().unwrap_or_else(|e| e.into_inner());
@@ -97,31 +104,56 @@ impl Monitor {
 fn parse(out: &str) -> (Metrics, Raw) {
     let sec = crate::system::sections(out);
     let get = |k: &str| sec.get(k).cloned().unwrap_or_default();
-    let mut m = Metrics { ts: chrono::Utc::now().timestamp_millis(), ..Default::default() };
+    let mut m = Metrics {
+        ts: chrono::Utc::now().timestamp_millis(),
+        ..Default::default()
+    };
     let mut raw = Raw::default();
     if let Some(l) = get("stat").first() {
-        let v: Vec<u64> = l.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+        let v: Vec<u64> = l
+            .split_whitespace()
+            .skip(1)
+            .filter_map(|x| x.parse().ok())
+            .collect();
         raw.cpu_total = v.iter().take(8).sum();
         raw.cpu_idle = v.get(3).copied().unwrap_or(0) + v.get(4).copied().unwrap_or(0);
     }
     let mut mem: HashMap<String, u64> = HashMap::new();
     for l in get("mem") {
         if let Some((k, v)) = l.split_once(':') {
-            mem.insert(k.into(), v.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(0) * 1024);
+            mem.insert(
+                k.into(),
+                v.split_whitespace()
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0)
+                    * 1024,
+            );
         }
     }
     m.mem_total = mem.get("MemTotal").copied().unwrap_or(0);
-    m.mem_available = mem.get("MemAvailable").copied().unwrap_or_else(|| mem.get("MemFree").copied().unwrap_or(0));
+    m.mem_available = mem
+        .get("MemAvailable")
+        .copied()
+        .unwrap_or_else(|| mem.get("MemFree").copied().unwrap_or(0));
     m.mem_used = m.mem_total.saturating_sub(m.mem_available);
-    m.mem_cached = mem.get("Cached").copied().unwrap_or(0) + mem.get("Buffers").copied().unwrap_or(0);
+    m.mem_cached =
+        mem.get("Cached").copied().unwrap_or(0) + mem.get("Buffers").copied().unwrap_or(0);
     m.swap_total = mem.get("SwapTotal").copied().unwrap_or(0);
-    m.swap_used = m.swap_total.saturating_sub(mem.get("SwapFree").copied().unwrap_or(0));
+    m.swap_used = m
+        .swap_total
+        .saturating_sub(mem.get("SwapFree").copied().unwrap_or(0));
     for l in get("net") {
-        let Some((iface, rest)) = l.split_once(':') else { continue };
+        let Some((iface, rest)) = l.split_once(':') else {
+            continue;
+        };
         if iface.trim() == "lo" {
             continue;
         }
-        let v: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        let v: Vec<u64> = rest
+            .split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect();
         raw.rx += v.first().copied().unwrap_or(0);
         raw.tx += v.get(8).copied().unwrap_or(0);
     }
@@ -132,8 +164,15 @@ fn parse(out: &str) -> (Metrics, Raw) {
         }
         let name = p[2];
         // whole physical disks only (skip partitions, loop, ram devices)
-        let whole = (name.starts_with("sd") || name.starts_with("vd") || name.starts_with("xvd") || name.starts_with("hd"))
-            && !name.chars().last().map(|c| c.is_ascii_digit()).unwrap_or(true)
+        let whole = (name.starts_with("sd")
+            || name.starts_with("vd")
+            || name.starts_with("xvd")
+            || name.starts_with("hd"))
+            && !name
+                .chars()
+                .last()
+                .map(|c| c.is_ascii_digit())
+                .unwrap_or(true)
             || (name.starts_with("nvme") && !name.contains('p'))
             || (name.starts_with("mmcblk") && !name.contains('p'));
         if whole {
@@ -142,13 +181,23 @@ fn parse(out: &str) -> (Metrics, Raw) {
         }
     }
     if let Some(l) = get("load").first() {
-        let v: Vec<f64> = l.split_whitespace().take(3).filter_map(|x| x.parse().ok()).collect();
+        let v: Vec<f64> = l
+            .split_whitespace()
+            .take(3)
+            .filter_map(|x| x.parse().ok())
+            .collect();
         if v.len() == 3 {
             m.load = [v[0], v[1], v[2]];
         }
     }
-    m.uptime_secs = get("uptime").first().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-    m.cores = get("nproc").first().and_then(|v| v.trim().parse().ok()).unwrap_or(1);
+    m.uptime_secs = get("uptime")
+        .first()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(0);
+    m.cores = get("nproc")
+        .first()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1);
     if let Some(l) = get("df").first() {
         let p: Vec<&str> = l.split_whitespace().collect();
         if p.len() >= 4 {
@@ -156,7 +205,12 @@ fn parse(out: &str) -> (Metrics, Raw) {
             m.disk_used = p[2].parse().unwrap_or(0);
         }
     }
-    m.temperature_c = get("temp").iter().filter_map(|v| v.trim().parse::<f64>().ok()).map(|v| v / 1000.0).filter(|v| *v > 0.0 && *v < 150.0).reduce(f64::max);
+    m.temperature_c = get("temp")
+        .iter()
+        .filter_map(|v| v.trim().parse::<f64>().ok())
+        .map(|v| v / 1000.0)
+        .filter(|v| *v > 0.0 && *v < 150.0)
+        .reduce(f64::max);
     (m, raw)
 }
 
@@ -189,7 +243,18 @@ pub fn parse_ps(out: &str) -> Vec<ProcessInfo> {
             let state = p.next()?.to_string();
             let command = p.next()?.to_string();
             let args = p.collect::<Vec<_>>().join(" ");
-            Some(ProcessInfo { pid, ppid, user, cpu, mem, rss: rss * 1024, elapsed_secs, state, command, args })
+            Some(ProcessInfo {
+                pid,
+                ppid,
+                user,
+                cpu,
+                mem,
+                rss: rss * 1024,
+                elapsed_secs,
+                state,
+                command,
+                args,
+            })
         })
         .collect()
 }
@@ -203,13 +268,23 @@ pub async fn processes(s: &ServerSession, limit: u32) -> AppResult<Vec<ProcessIn
 pub async fn kill(s: &ServerSession, pid: u32, signal: &str, sudo: bool) -> AppResult<()> {
     let sig = match signal {
         "TERM" | "KILL" | "HUP" | "INT" | "STOP" | "CONT" => signal,
-        _ => return Err(crate::core::error::AppError::Validation("geçersiz sinyal".into())),
+        _ => {
+            return Err(crate::core::error::AppError::Validation(
+                "geçersiz sinyal".into(),
+            ))
+        }
     };
     if pid <= 1 {
-        return Err(crate::core::error::AppError::Validation("PID 1 veya daha düşük sonlandırılamaz".into()));
+        return Err(crate::core::error::AppError::Validation(
+            "PID 1 veya daha düşük sonlandırılamaz".into(),
+        ));
     }
     let c = format!("kill -s {sig} {pid}");
-    let out = if sudo { s.exec_privileged(&c, ExecOptions::timeout(15)).await? } else { s.exec(&c, ExecOptions::timeout(15)).await? };
+    let out = if sudo {
+        s.exec_privileged(&c, ExecOptions::timeout(15)).await?
+    } else {
+        s.exec(&c, ExecOptions::timeout(15)).await?
+    };
     out.check()?;
     Ok(())
 }
@@ -236,7 +311,8 @@ mod tests {
 
     #[test]
     fn parses_ps() {
-        let p = parse_ps("  123     1 www-data  12.5  1.2 20480 3600 S nginx nginx: worker process\n");
+        let p =
+            parse_ps("  123     1 www-data  12.5  1.2 20480 3600 S nginx nginx: worker process\n");
         assert_eq!(p[0].pid, 123);
         assert_eq!(p[0].rss, 20480 * 1024);
         assert_eq!(p[0].args, "nginx: worker process");

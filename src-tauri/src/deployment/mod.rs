@@ -20,23 +20,36 @@ pub fn validate_deployment(d: &Deployment) -> AppResult<()> {
         return Err(AppError::Validation("ad gerekli".into()));
     }
     let url = d.repo_url.trim();
-    let ok_url = url.starts_with("https://") || url.starts_with("ssh://") || url.starts_with("git@") || url.starts_with("http://");
+    let ok_url = url.starts_with("https://")
+        || url.starts_with("ssh://")
+        || url.starts_with("git@")
+        || url.starts_with("http://");
     if !ok_url || url.contains(char::is_whitespace) {
         return Err(AppError::Validation("geçersiz depo adresi".into()));
     }
-    if d.branch.is_empty() || d.branch.starts_with('-') || !d.branch.chars().all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c)) {
+    if d.branch.is_empty()
+        || d.branch.starts_with('-')
+        || !d
+            .branch
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c))
+    {
         return Err(AppError::Validation("geçersiz dal adı".into()));
     }
     let dir = validate::normalize_remote(&d.directory)?;
     if validate::is_protected_path(&dir) {
-        return Err(AppError::Validation("dağıtım dizini bir sistem dizini olamaz".into()));
+        return Err(AppError::Validation(
+            "dağıtım dizini bir sistem dizini olamaz".into(),
+        ));
     }
     if let Some(n) = d.pm2_name.as_deref().filter(|n| !n.is_empty()) {
         validate::identifier("PM2 uygulaması", n)?;
     }
     for k in d.env.keys() {
         if k.is_empty() || !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return Err(AppError::Validation(format!("geçersiz ortam değişkeni adı: {k}")));
+            return Err(AppError::Validation(format!(
+                "geçersiz ortam değişkeni adı: {k}"
+            )));
         }
     }
     Ok(())
@@ -45,9 +58,17 @@ pub fn validate_deployment(d: &Deployment) -> AppResult<()> {
 pub fn env_file(env: &std::collections::BTreeMap<String, String>) -> String {
     env.iter()
         .map(|(k, v)| {
-            let needs_quote = v.chars().any(|c| c.is_whitespace() || "\"'#$`\\".contains(c));
+            let needs_quote = v
+                .chars()
+                .any(|c| c.is_whitespace() || "\"'#$`\\".contains(c));
             if needs_quote {
-                format!("{k}=\"{}\"\n", v.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "\\$").replace('`', "\\`"))
+                format!(
+                    "{k}=\"{}\"\n",
+                    v.replace('\\', "\\\\")
+                        .replace('"', "\\\"")
+                        .replace('$', "\\$")
+                        .replace('`', "\\`")
+                )
             } else {
                 format!("{k}={v}\n")
             }
@@ -77,7 +98,10 @@ impl Runner<'_> {
     async fn sh(&self, label: &str, script: &str, timeout: u64) -> AppResult<String> {
         self.step(label, "running");
         self.log(&format!("\n▸ {label}\n$ {script}\n"));
-        let opts = ExecOptions { cancel: Some(self.cancel.clone()), ..ExecOptions::timeout(timeout) };
+        let opts = ExecOptions {
+            cancel: Some(self.cancel.clone()),
+            ..ExecOptions::timeout(timeout)
+        };
         let out = self.session.exec(&login_shell(script), opts).await;
         match out {
             Ok(o) => {
@@ -92,7 +116,10 @@ impl Runner<'_> {
                     Ok(o.stdout)
                 } else {
                     self.step(label, "error");
-                    Err(AppError::Command { code: o.exit_code, stderr: format!("{label} başarısız") })
+                    Err(AppError::Command {
+                        code: o.exit_code,
+                        stderr: format!("{label} başarısız"),
+                    })
                 }
             }
             Err(e) => {
@@ -116,12 +143,22 @@ pub async fn run(
     validate_deployment(&d)?;
     let session = conn.get(&d.server_id).await?;
     let run_id = db.with(|c| repo::start_run(c, &deployment_id))?;
-    emitter.emit(DEPLOY_EVENT, json!({ "type": "started", "runId": run_id, "deploymentId": deployment_id }));
+    emitter.emit(
+        DEPLOY_EVENT,
+        json!({ "type": "started", "runId": run_id, "deploymentId": deployment_id }),
+    );
     let rid = run_id.clone();
     let task_db = db.clone();
     let task_em = emitter.clone();
     tokio::spawn(async move {
-        let r = Runner { db: &task_db, emitter: &task_em, session: &session, run_id: rid.clone(), deployment_id: d.id.clone(), cancel };
+        let r = Runner {
+            db: &task_db,
+            emitter: &task_em,
+            session: &session,
+            run_id: rid.clone(),
+            deployment_id: d.id.clone(),
+            cancel,
+        };
         let result = pipeline(&r, &d, rollback_to.as_deref()).await;
         let (status, commit) = match &result {
             Ok(c) => ("success", Some(c.clone())),
@@ -134,15 +171,26 @@ pub async fn run(
             r.log("\n✓ Dağıtım tamamlandı\n");
         }
         let _ = task_db.with(|c| repo::finish_run(c, &rid, status, commit.as_deref()));
-        task_em.emit(DEPLOY_EVENT, json!({ "type": "finished", "runId": rid, "deploymentId": d.id, "status": status }));
-        audit::record(&task_db, &task_em, Audit {
-            server_id: Some(&d.server_id),
-            category: "deploy",
-            action: if rollback_to.is_some() { "Geri alma" } else { "Dağıtım" },
-            detail: Some(&format!("{} · {}", d.name, status)),
-            status: if status == "success" { "ok" } else { "error" },
-            actor: "user",
-        });
+        task_em.emit(
+            DEPLOY_EVENT,
+            json!({ "type": "finished", "runId": rid, "deploymentId": d.id, "status": status }),
+        );
+        audit::record(
+            &task_db,
+            &task_em,
+            Audit {
+                server_id: Some(&d.server_id),
+                category: "deploy",
+                action: if rollback_to.is_some() {
+                    "Geri alma"
+                } else {
+                    "Dağıtım"
+                },
+                detail: Some(&format!("{} · {}", d.name, status)),
+                status: if status == "success" { "ok" } else { "error" },
+                actor: "user",
+            },
+        );
     });
     Ok(run_id)
 }
@@ -150,12 +198,47 @@ pub async fn run(
 async fn pipeline(r: &Runner<'_>, d: &Deployment, rollback_to: Option<&str>) -> AppResult<String> {
     let dir = validate::normalize_remote(&d.directory)?;
     let qdir = quote(&dir);
-    let exists = r.session.exec(&format!("test -d {}", quote(&format!("{dir}/.git"))), ExecOptions::timeout(15)).await?.ok();
+    let exists = r
+        .session
+        .exec(
+            &format!("test -d {}", quote(&format!("{dir}/.git"))),
+            ExecOptions::timeout(15),
+        )
+        .await?
+        .ok();
     if !exists {
         let parent = crate::sftp::parent(&dir);
-        r.sh("Depoyu klonla", &format!("mkdir -p {} && {}", quote(&parent), cmd("git", &["clone", "--branch", &d.branch, "--", d.repo_url.trim(), &dir])), 900).await?;
+        r.sh(
+            "Depoyu klonla",
+            &format!(
+                "mkdir -p {} && {}",
+                quote(&parent),
+                cmd(
+                    "git",
+                    &[
+                        "clone",
+                        "--branch",
+                        &d.branch,
+                        "--",
+                        d.repo_url.trim(),
+                        &dir
+                    ]
+                )
+            ),
+            900,
+        )
+        .await?;
     }
-    let prev = r.session.exec(&format!("git -C {qdir} rev-parse HEAD"), ExecOptions::timeout(15)).await?.stdout.trim().to_string();
+    let prev = r
+        .session
+        .exec(
+            &format!("git -C {qdir} rev-parse HEAD"),
+            ExecOptions::timeout(15),
+        )
+        .await?
+        .stdout
+        .trim()
+        .to_string();
     if !prev.is_empty() {
         r.log(&format!("Önceki sürüm: {prev}\n"));
     }
@@ -164,7 +247,15 @@ async fn pipeline(r: &Runner<'_>, d: &Deployment, rollback_to: Option<&str>) -> 
             if !commit.chars().all(|c| c.is_ascii_hexdigit()) || commit.len() < 7 {
                 return Err(AppError::Validation("geçersiz commit".into()));
             }
-            r.sh("Önceki sürüme dön", &format!("cd {qdir} && git fetch --all --prune && git reset --hard {}", quote(commit)), 300).await?;
+            r.sh(
+                "Önceki sürüme dön",
+                &format!(
+                    "cd {qdir} && git fetch --all --prune && git reset --hard {}",
+                    quote(commit)
+                ),
+                300,
+            )
+            .await?;
         }
         None if exists => {
             r.sh(
@@ -179,13 +270,24 @@ async fn pipeline(r: &Runner<'_>, d: &Deployment, rollback_to: Option<&str>) -> 
     if !d.env.is_empty() {
         r.step("Ortam değişkenlerini yaz", "running");
         let sftp = r.session.sftp().await?;
-        sftp.write(format!("{dir}/.env"), env_file(&d.env).as_bytes()).await?;
-        let _ = r.session.exec(&format!("chmod 600 {}", quote(&format!("{dir}/.env"))), ExecOptions::timeout(10)).await;
-        r.log(&format!("\n▸ .env yazıldı ({} değişken, değerler gizli)\n", d.env.len()));
+        sftp.write(format!("{dir}/.env"), env_file(&d.env).as_bytes())
+            .await?;
+        let _ = r
+            .session
+            .exec(
+                &format!("chmod 600 {}", quote(&format!("{dir}/.env"))),
+                ExecOptions::timeout(10),
+            )
+            .await;
+        r.log(&format!(
+            "\n▸ .env yazıldı ({} değişken, değerler gizli)\n",
+            d.env.len()
+        ));
         r.step("Ortam değişkenlerini yaz", "done");
     }
     if let Some(c) = d.install_cmd.as_deref().filter(|c| !c.trim().is_empty()) {
-        r.sh("Bağımlılıkları kur", &format!("cd {qdir} && {c}"), 1800).await?;
+        r.sh("Bağımlılıkları kur", &format!("cd {qdir} && {c}"), 1800)
+            .await?;
     }
     if let Some(c) = d.build_cmd.as_deref().filter(|c| !c.trim().is_empty()) {
         r.sh("Derle", &format!("cd {qdir} && {c}"), 1800).await?;
@@ -200,8 +302,12 @@ async fn pipeline(r: &Runner<'_>, d: &Deployment, rollback_to: Option<&str>) -> 
         .await?;
     }
     if let Some(url) = d.health_url.as_deref().filter(|c| !c.is_empty()) {
-        if !(url.starts_with("http://") || url.starts_with("https://")) || url.contains(char::is_whitespace) {
-            return Err(AppError::Validation("geçersiz sağlık kontrolü adresi".into()));
+        if !(url.starts_with("http://") || url.starts_with("https://"))
+            || url.contains(char::is_whitespace)
+        {
+            return Err(AppError::Validation(
+                "geçersiz sağlık kontrolü adresi".into(),
+            ));
         }
         r.step("Sağlık kontrolü", "running");
         let mut healthy = false;
@@ -211,7 +317,13 @@ async fn pipeline(r: &Runner<'_>, d: &Deployment, rollback_to: Option<&str>) -> 
             }
             let out = r
                 .session
-                .exec(&format!("curl -s -o /dev/null -m 10 -w '%{{http_code}}' {}", quote(url)), ExecOptions::timeout(20))
+                .exec(
+                    &format!(
+                        "curl -s -o /dev/null -m 10 -w '%{{http_code}}' {}",
+                        quote(url)
+                    ),
+                    ExecOptions::timeout(20),
+                )
                 .await?;
             let code = out.stdout.trim().to_string();
             r.log(&format!("Sağlık kontrolü {attempt}/5: HTTP {code}\n"));
@@ -223,11 +335,23 @@ async fn pipeline(r: &Runner<'_>, d: &Deployment, rollback_to: Option<&str>) -> 
         }
         if !healthy {
             r.step("Sağlık kontrolü", "error");
-            return Err(AppError::Command { code: 1, stderr: "sağlık kontrolü başarısız".into() });
+            return Err(AppError::Command {
+                code: 1,
+                stderr: "sağlık kontrolü başarısız".into(),
+            });
         }
         r.step("Sağlık kontrolü", "done");
     }
-    let head = r.session.exec(&format!("git -C {qdir} rev-parse HEAD"), ExecOptions::timeout(15)).await?.stdout.trim().to_string();
+    let head = r
+        .session
+        .exec(
+            &format!("git -C {qdir} rev-parse HEAD"),
+            ExecOptions::timeout(15),
+        )
+        .await?
+        .stdout
+        .trim()
+        .to_string();
     r.log(&format!("Yeni sürüm: {head}\n"));
     Ok(head)
 }
@@ -237,10 +361,20 @@ pub async fn remote_branches(s: &ServerSession, repo_url: &str) -> AppResult<Vec
         return Err(AppError::Validation("geçersiz depo adresi".into()));
     }
     let out = s
-        .exec(&login_shell(&format!("GIT_TERMINAL_PROMPT=0 {}", cmd("git", &["ls-remote", "--heads", "--", repo_url]))), ExecOptions::timeout(60))
+        .exec(
+            &login_shell(&format!(
+                "GIT_TERMINAL_PROMPT=0 {}",
+                cmd("git", &["ls-remote", "--heads", "--", repo_url])
+            )),
+            ExecOptions::timeout(60),
+        )
         .await?
         .check()?;
-    Ok(out.stdout.lines().filter_map(|l| l.split("refs/heads/").nth(1).map(str::to_owned)).collect())
+    Ok(out
+        .stdout
+        .lines()
+        .filter_map(|l| l.split("refs/heads/").nth(1).map(str::to_owned))
+        .collect())
 }
 
 #[cfg(test)]
@@ -270,9 +404,21 @@ mod tests {
     #[test]
     fn validates() {
         assert!(validate_deployment(&dep()).is_ok());
-        assert!(validate_deployment(&Deployment { directory: "/etc".into(), ..dep() }).is_err());
-        assert!(validate_deployment(&Deployment { branch: "--upload-pack=x".into(), ..dep() }).is_err());
-        assert!(validate_deployment(&Deployment { repo_url: "file:///etc".into(), ..dep() }).is_err());
+        assert!(validate_deployment(&Deployment {
+            directory: "/etc".into(),
+            ..dep()
+        })
+        .is_err());
+        assert!(validate_deployment(&Deployment {
+            branch: "--upload-pack=x".into(),
+            ..dep()
+        })
+        .is_err());
+        assert!(validate_deployment(&Deployment {
+            repo_url: "file:///etc".into(),
+            ..dep()
+        })
+        .is_err());
     }
 
     #[test]

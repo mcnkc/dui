@@ -11,7 +11,12 @@ function NavButton({ item }: { item: NavItemDef }) {
   const on = page === item.id;
   const Icon = item.icon;
   return (
-    <button className={cn("nav", on && "on")} data-tip={item.label} aria-current={on ? "page" : undefined} onClick={() => go(item.id)}>
+    <button
+      className={cn("nav", on && "on")}
+      data-tip={item.label}
+      aria-current={on ? "page" : undefined}
+      onClick={() => go(item.id)}
+    >
       <Icon />
       <span className="tx">{item.label}</span>
     </button>
@@ -21,7 +26,15 @@ function NavButton({ item }: { item: NavItemDef }) {
 export function Logo() {
   return (
     <span className="logo">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#f5f5f5" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="#f5f5f5"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
         <path d="M6 4.5h4.5a7.5 7.5 0 0 1 0 15H6z" />
         <path d="M10.5 12h.01" strokeWidth="3" />
       </svg>
@@ -46,7 +59,12 @@ export function Sidebar() {
   );
 
   return (
-    <aside className={cn("sb", !open && "c")} aria-label="Ana menü" onMouseOver={onOver} onMouseLeave={() => setTip(null)}>
+    <aside
+      className={cn("sb", !open && "c")}
+      aria-label="Ana menü"
+      onMouseOver={onOver}
+      onMouseLeave={() => setTip(null)}
+    >
       <div className="bh">
         <span className="brand" aria-label="DUI">
           <Logo />

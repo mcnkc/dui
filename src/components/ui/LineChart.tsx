@@ -33,11 +33,30 @@ export function LineChart({ data, series, xKey, height = 180, yMax, formatY, for
             ))}
           </defs>
           <CartesianGrid vertical={false} stroke="var(--ln)" />
-          <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} tickFormatter={formatX} minTickGap={48} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={44} domain={[0, yMax ?? "auto"]} tickFormatter={formatY} />
+          <XAxis
+            dataKey={xKey}
+            tick={axis}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={formatX}
+            minTickGap={48}
+          />
+          <YAxis
+            tick={axis}
+            tickLine={false}
+            axisLine={false}
+            width={44}
+            domain={[0, yMax ?? "auto"]}
+            tickFormatter={formatY}
+          />
           <Tooltip
             isAnimationActive={false}
-            contentStyle={{ background: "var(--s2)", border: "1px solid var(--ln2)", borderRadius: 8, fontSize: 12 }}
+            contentStyle={{
+              background: "var(--s2)",
+              border: "1px solid var(--ln2)",
+              borderRadius: 8,
+              fontSize: 12,
+            }}
             labelStyle={{ color: "var(--t3)" }}
             labelFormatter={(v) => (formatX ? formatX(Number(v)) : String(v))}
             formatter={(v, name) => [formatY ? formatY(Number(v)) : String(v), name]}
@@ -62,4 +81,5 @@ export function LineChart({ data, series, xKey, height = 180, yMax, formatY, for
   );
 }
 
-export const timeLabel = (ms: number) => new Date(ms).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+export const timeLabel = (ms: number) =>
+  new Date(ms).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });

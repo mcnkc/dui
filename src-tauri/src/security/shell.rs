@@ -5,7 +5,11 @@
 
 /// Quote a single argument for a POSIX shell.
 pub fn quote(arg: &str) -> String {
-    if !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./=:,@%+".contains(&b)) {
+    if !arg.is_empty()
+        && arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./=:,@%+".contains(&b))
+    {
         return arg.to_string();
     }
     let mut out = String::with_capacity(arg.len() + 2);

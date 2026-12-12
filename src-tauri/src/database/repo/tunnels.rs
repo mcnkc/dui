@@ -2,7 +2,8 @@ use crate::core::error::AppResult;
 use crate::models::{new_id, now, TunnelConfig, TunnelKind};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-const COLS: &str = "id,server_id,name,kind,bind_host,bind_port,dest_host,dest_port,auto_start,created_at";
+const COLS: &str =
+    "id,server_id,name,kind,bind_host,bind_port,dest_host,dest_port,auto_start,created_at";
 
 fn map(r: &Row) -> rusqlite::Result<TunnelConfig> {
     Ok(TunnelConfig {
@@ -20,17 +21,30 @@ fn map(r: &Row) -> rusqlite::Result<TunnelConfig> {
 }
 
 pub fn list(c: &Connection, server_id: &str) -> AppResult<Vec<TunnelConfig>> {
-    let mut st = c.prepare(&format!("SELECT {COLS} FROM tunnels WHERE server_id=?1 ORDER BY name"))?;
-    let rows = st.query_map([server_id], map)?.collect::<Result<Vec<_>, _>>()?;
+    let mut st = c.prepare(&format!(
+        "SELECT {COLS} FROM tunnels WHERE server_id=?1 ORDER BY name"
+    ))?;
+    let rows = st
+        .query_map([server_id], map)?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 pub fn get(c: &Connection, id: &str) -> AppResult<Option<TunnelConfig>> {
-    Ok(c.query_row(&format!("SELECT {COLS} FROM tunnels WHERE id=?1"), [id], map).optional()?)
+    Ok(c.query_row(
+        &format!("SELECT {COLS} FROM tunnels WHERE id=?1"),
+        [id],
+        map,
+    )
+    .optional()?)
 }
 
 pub fn upsert(c: &Connection, t: &TunnelConfig) -> AppResult<String> {
-    let id = if t.id.is_empty() { new_id() } else { t.id.clone() };
+    let id = if t.id.is_empty() {
+        new_id()
+    } else {
+        t.id.clone()
+    };
     c.execute(
         &format!("INSERT INTO tunnels ({COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
          ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, bind_host=excluded.bind_host,

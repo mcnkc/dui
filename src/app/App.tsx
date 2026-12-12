@@ -7,7 +7,11 @@ import { settingsApi } from "@/services/general";
 import { Providers } from "./providers";
 
 function Gate() {
-  const { data, isLoading, refetch } = useQuery({ queryKey: ["settings"], queryFn: settingsApi.all, enabled: inTauri });
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ["settings"],
+    queryFn: settingsApi.all,
+    enabled: inTauri,
+  });
   if (inTauri && isLoading) {
     return (
       <div className="grid h-full place-items-center">

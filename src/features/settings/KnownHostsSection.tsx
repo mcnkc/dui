@@ -9,9 +9,16 @@ import { Section } from "./Section";
 
 export function KnownHostsSection() {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ["known-hosts"], queryFn: serversApi.knownHosts, enabled: inTauri });
+  const { data, isLoading } = useQuery({
+    queryKey: ["known-hosts"],
+    queryFn: serversApi.knownHosts,
+    enabled: inTauri,
+  });
   return (
-    <Section title="Bilinen ana makineler" sub="Onayladığınız SSH ana makine anahtarları. Bir kaydı silerseniz bir sonraki bağlantıda parmak izi yeniden sorulur.">
+    <Section
+      title="Bilinen ana makineler"
+      sub="Onayladığınız SSH ana makine anahtarları. Bir kaydı silerseniz bir sonraki bağlantıda parmak izi yeniden sorulur."
+    >
       {isLoading ? (
         <LoadingRows rows={3} />
       ) : !data?.length ? (
@@ -31,15 +38,30 @@ export function KnownHostsSection() {
             <tbody>
               {data.map((h) => (
                 <tr key={`${h.host}:${h.port}:${h.keyType}`}>
-                  <td className="mono">{h.host}:{h.port}</td>
+                  <td className="mono">
+                    {h.host}:{h.port}
+                  </td>
                   <td className="text-t3">{h.keyType}</td>
-                  <td className="mono selectable max-w-[320px] truncate text-[12px] text-t2" title={h.fingerprint}>{h.fingerprint}</td>
+                  <td
+                    className="mono selectable max-w-[320px] truncate text-[12px] text-t2"
+                    title={h.fingerprint}
+                  >
+                    {h.fingerprint}
+                  </td>
                   <td className="text-t3">{dateTime(h.addedAt)}</td>
                   <td className="text-right">
                     <IconButton
                       label="Kaldır"
                       onClick={async () => {
-                        if (!(await confirm({ title: "Ana makine anahtarı kaldırılsın mı?", body: `${h.host}:${h.port}`, danger: true, confirmLabel: "Kaldır" }))) return;
+                        if (
+                          !(await confirm({
+                            title: "Ana makine anahtarı kaldırılsın mı?",
+                            body: `${h.host}:${h.port}`,
+                            danger: true,
+                            confirmLabel: "Kaldır",
+                          }))
+                        )
+                          return;
                         await serversApi.removeKnownHost(h.host, h.port);
                         qc.invalidateQueries({ queryKey: ["known-hosts"] });
                       }}

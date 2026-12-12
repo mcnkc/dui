@@ -22,7 +22,14 @@ pub fn parse(text: &str) -> Vec<ImportedHost> {
             continue;
         }
         let (key, value) = match line.split_once(|c: char| c.is_whitespace() || c == '=') {
-            Some((k, v)) => (k.trim().to_ascii_lowercase(), v.trim().trim_start_matches('=').trim().trim_matches('"').to_string()),
+            Some((k, v)) => (
+                k.trim().to_ascii_lowercase(),
+                v.trim()
+                    .trim_start_matches('=')
+                    .trim()
+                    .trim_matches('"')
+                    .to_string(),
+            ),
             None => continue,
         };
         match key.as_str() {
@@ -32,7 +39,13 @@ pub fn parse(text: &str) -> Vec<ImportedHost> {
                     if alias.contains('*') || alias.contains('?') || alias.starts_with('!') {
                         continue;
                     }
-                    current.push(ImportedHost { alias: alias.into(), host: alias.into(), port: 22, user: None, identity_file: None });
+                    current.push(ImportedHost {
+                        alias: alias.into(),
+                        host: alias.into(),
+                        port: 22,
+                        user: None,
+                        identity_file: None,
+                    });
                 }
             }
             "match" => flush(&mut current, &mut out),
@@ -42,7 +55,9 @@ pub fn parse(text: &str) -> Vec<ImportedHost> {
                     current.iter_mut().for_each(|h| h.port = p)
                 }
             }
-            "user" => current.iter_mut().for_each(|h| h.user = Some(value.clone())),
+            "user" => current
+                .iter_mut()
+                .for_each(|h| h.user = Some(value.clone())),
             "identityfile" => current.iter_mut().for_each(|h| {
                 if h.identity_file.is_none() {
                     h.identity_file = Some(value.clone())

@@ -1,5 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownUp, Cpu, FileCheck, Folder, HardDrive, MemoryStick, Plus, Rocket, Server, Terminal, type LucideIcon } from "lucide-react";
+import {
+  ArrowDownUp,
+  Cpu,
+  FileCheck,
+  Folder,
+  HardDrive,
+  MemoryStick,
+  Plus,
+  Rocket,
+  Server,
+  Terminal,
+  type LucideIcon,
+} from "lucide-react";
 import { useMemo } from "react";
 import { Button, EmptyState, LineChart, Spinner, timeLabel } from "@/components/ui";
 import { ConnectGate } from "@/features/servers/ConnectGate";
@@ -14,7 +26,19 @@ import { systemApi } from "@/services/system";
 import { useUi } from "@/stores/ui";
 import type { Metrics } from "@/types";
 
-function Stat({ icon: Icon, label, value, unit, sub }: { icon: LucideIcon; label: string; value: string; unit: string; sub?: string }) {
+function Stat({
+  icon: Icon,
+  label,
+  value,
+  unit,
+  sub,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  unit: string;
+  sub?: string;
+}) {
   return (
     <div className="card hov">
       <div className="lb">
@@ -50,32 +74,69 @@ function StatGrid({ latest }: { latest?: Metrics }) {
   const netMb = net / 1024 ** 2;
   return (
     <div className="stat-grid">
-      <Stat icon={Cpu} label="İşlemci" value={latest.cpuPercent == null ? "…" : num(latest.cpuPercent, 0)} unit="%" sub={`yük ${latest.load.map((l) => num(l, 2)).join(" · ")}`} />
-      <Stat icon={MemoryStick} label="Bellek" value={num(gb(latest.memUsed))} unit={`/ ${num(gb(latest.memTotal), 0)} GB`} sub={latest.swapTotal ? `swap ${bytes(latest.swapUsed)} / ${bytes(latest.swapTotal)}` : "swap yok"} />
-      <Stat icon={HardDrive} label="Disk" value={latest.diskTotal ? num((latest.diskUsed / latest.diskTotal) * 100, 0) : "—"} unit="%" sub={`${bytes(latest.diskUsed)} / ${bytes(latest.diskTotal)} · /`} />
+      <Stat
+        icon={Cpu}
+        label="İşlemci"
+        value={latest.cpuPercent == null ? "…" : num(latest.cpuPercent, 0)}
+        unit="%"
+        sub={`yük ${latest.load.map((l) => num(l, 2)).join(" · ")}`}
+      />
+      <Stat
+        icon={MemoryStick}
+        label="Bellek"
+        value={num(gb(latest.memUsed))}
+        unit={`/ ${num(gb(latest.memTotal), 0)} GB`}
+        sub={latest.swapTotal ? `swap ${bytes(latest.swapUsed)} / ${bytes(latest.swapTotal)}` : "swap yok"}
+      />
+      <Stat
+        icon={HardDrive}
+        label="Disk"
+        value={latest.diskTotal ? num((latest.diskUsed / latest.diskTotal) * 100, 0) : "—"}
+        unit="%"
+        sub={`${bytes(latest.diskUsed)} / ${bytes(latest.diskTotal)} · /`}
+      />
       <Stat
         icon={ArrowDownUp}
         label="Ağ"
         value={latest.netRxBps == null ? "…" : num(netMb, 1)}
         unit="MB/s"
-        sub={latest.netRxBps == null ? "ölçülüyor" : `↓ ${bytes(latest.netRxBps)}/s · ↑ ${bytes(latest.netTxBps)}/s`}
+        sub={
+          latest.netRxBps == null
+            ? "ölçülüyor"
+            : `↓ ${bytes(latest.netRxBps)}/s · ↑ ${bytes(latest.netTxBps)}/s`
+        }
       />
     </div>
   );
 }
 
 function CpuChart({ history }: { history: Metrics[] }) {
-  const data = useMemo(() => history.filter((m) => m.cpuPercent != null).map((m) => ({ ts: m.ts, cpu: Math.round((m.cpuPercent ?? 0) * 10) / 10 })), [history]);
+  const data = useMemo(
+    () =>
+      history
+        .filter((m) => m.cpuPercent != null)
+        .map((m) => ({ ts: m.ts, cpu: Math.round((m.cpuPercent ?? 0) * 10) / 10 })),
+    [history],
+  );
   const peak = data.reduce((a, d) => Math.max(a, d.cpu), 0);
   const span = data.length > 1 ? (data[data.length - 1].ts - data[0].ts) / 1000 : 0;
   return (
     <div className="card mb-3">
       <div className="ch">
         <h2>CPU kullanımı</h2>
-        <span>{data.length > 1 ? `son ${duration(span)} · en yüksek %${num(peak, 0)}` : "örnekler toplanıyor"}</span>
+        <span>
+          {data.length > 1 ? `son ${duration(span)} · en yüksek %${num(peak, 0)}` : "örnekler toplanıyor"}
+        </span>
       </div>
       {data.length > 1 ? (
-        <LineChart data={data} xKey="ts" series={[{ key: "cpu", label: "CPU" }]} yMax={100} formatY={(v) => `%${v}`} formatX={timeLabel} />
+        <LineChart
+          data={data}
+          xKey="ts"
+          series={[{ key: "cpu", label: "CPU" }]}
+          yMax={100}
+          formatY={(v) => `%${v}`}
+          formatX={timeLabel}
+        />
       ) : (
         <div className="grid h-[180px] place-items-center text-t3">
           <Spinner />
@@ -87,7 +148,9 @@ function CpuChart({ history }: { history: Metrics[] }) {
 
 function Services() {
   const go = useUi((s) => s.go);
-  const { data, isLoading, error } = useServerQuery(["services"], systemApi.services, { refetchInterval: 30_000 });
+  const { data, isLoading, error } = useServerQuery(["services"], systemApi.services, {
+    refetchInterval: 30_000,
+  });
   const list = useMemo(() => {
     if (!data) return [];
     const failed = data.filter((s) => s.active === "failed");
@@ -116,10 +179,19 @@ function Services() {
   );
 }
 
-const ACT_ICON: Record<string, LucideIcon> = { deploy: Rocket, files: Folder, command: Terminal, connection: Server, service: FileCheck };
+const ACT_ICON: Record<string, LucideIcon> = {
+  deploy: Rocket,
+  files: Folder,
+  command: Terminal,
+  connection: Server,
+  service: FileCheck,
+};
 
 function RecentActivity({ serverId }: { serverId: string }) {
-  const { data = [] } = useQuery({ queryKey: ["activity", serverId, "recent"], queryFn: () => activityApi.list(serverId, null, 6) });
+  const { data = [] } = useQuery({
+    queryKey: ["activity", serverId, "recent"],
+    queryFn: () => activityApi.list(serverId, null, 6),
+  });
   return (
     <div className="card">
       <h2>Son etkinlikler</h2>

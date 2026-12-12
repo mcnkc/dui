@@ -22,7 +22,10 @@ export const useToasts = create<ToastState>((set) => ({
   push: (t) => {
     const id = seq++;
     set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, id }] }));
-    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })), t.kind === "err" ? 8000 : 4000);
+    setTimeout(
+      () => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),
+      t.kind === "err" ? 8000 : 4000,
+    );
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),
 }));

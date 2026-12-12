@@ -22,7 +22,14 @@ pub fn list(c: &Connection, server_id: Option<&str>) -> AppResult<Vec<Snippet>> 
     Ok(rows)
 }
 
-pub fn upsert(c: &Connection, id: Option<&str>, name: &str, command: &str, server_id: Option<&str>, favorite: bool) -> AppResult<String> {
+pub fn upsert(
+    c: &Connection,
+    id: Option<&str>,
+    name: &str,
+    command: &str,
+    server_id: Option<&str>,
+    favorite: bool,
+) -> AppResult<String> {
     if name.trim().is_empty() || command.trim().is_empty() {
         return Err(AppError::Validation("Ad ve komut gerekli".into()));
     }

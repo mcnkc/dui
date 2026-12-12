@@ -86,11 +86,18 @@ impl TransferManager {
     pub fn list(&self) -> Vec<TransferJob> {
         let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let order = self.order.lock().unwrap_or_else(|e| e.into_inner());
-        order.iter().rev().filter_map(|id| jobs.get(id).map(|c| c.job.clone())).collect()
+        order
+            .iter()
+            .rev()
+            .filter_map(|id| jobs.get(id).map(|c| c.job.clone()))
+            .collect()
     }
 
     fn emit(&self, job: &TransferJob) {
-        self.emitter.emit(TRANSFER_EVENT, serde_json::to_value(job).unwrap_or_default());
+        self.emitter.emit(
+            TRANSFER_EVENT,
+            serde_json::to_value(job).unwrap_or_default(),
+        );
     }
 
     fn update<F: FnOnce(&mut TransferJob)>(&self, id: &str, f: F) -> Option<TransferJob> {
@@ -100,7 +107,14 @@ impl TransferManager {
         Some(ctl.job.clone())
     }
 
-    fn add_job(self: &Arc<Self>, server_id: &str, dir: Direction, local: String, remote: String, total: u64) -> String {
+    fn add_job(
+        self: &Arc<Self>,
+        server_id: &str,
+        dir: Direction,
+        local: String,
+        remote: String,
+        total: u64,
+    ) -> String {
         let id = new_id();
         let job = TransferJob {
             id: id.clone(),
@@ -116,22 +130,39 @@ impl TransferManager {
             created_at: now(),
         };
         let _ = self.db.with(|c| {
-            transfers::insert(c, &TransferRecord {
-                id: id.clone(),
-                server_id: job.server_id.clone(),
-                direction: if dir == Direction::Upload { "upload".into() } else { "download".into() },
-                local_path: job.local_path.clone(),
-                remote_path: job.remote_path.clone(),
-                size: total,
-                status: "queued".into(),
-                error: None,
-                started_at: now(),
-                finished_at: None,
-            })
+            transfers::insert(
+                c,
+                &TransferRecord {
+                    id: id.clone(),
+                    server_id: job.server_id.clone(),
+                    direction: if dir == Direction::Upload {
+                        "upload".into()
+                    } else {
+                        "download".into()
+                    },
+                    local_path: job.local_path.clone(),
+                    remote_path: job.remote_path.clone(),
+                    size: total,
+                    status: "queued".into(),
+                    error: None,
+                    started_at: now(),
+                    finished_at: None,
+                },
+            )
         });
         self.emit(&job);
-        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), JobCtl { job, cancel: CancellationToken::new(), pause_requested: false });
-        self.order.lock().unwrap_or_else(|e| e.into_inner()).push(id.clone());
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            id.clone(),
+            JobCtl {
+                job,
+                cancel: CancellationToken::new(),
+                pause_requested: false,
+            },
+        );
+        self.order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(id.clone());
         self.spawn(id.clone());
         id
     }
@@ -139,8 +170,15 @@ impl TransferManager {
     fn spawn(self: &Arc<Self>, id: String) {
         let mgr = self.clone();
         tokio::spawn(async move {
-            let Ok(_permit) = mgr.sem.clone().acquire_owned().await else { return };
-            let token = match mgr.jobs.lock().ok().and_then(|j| j.get(&id).map(|c| c.cancel.clone())) {
+            let Ok(_permit) = mgr.sem.clone().acquire_owned().await else {
+                return;
+            };
+            let token = match mgr
+                .jobs
+                .lock()
+                .ok()
+                .and_then(|j| j.get(&id).map(|c| c.cancel.clone()))
+            {
                 Some(t) => t,
                 None => return,
             };
@@ -151,7 +189,12 @@ impl TransferManager {
                 mgr.emit(&j);
             }
             let res = mgr.run(&id, token).await;
-            let paused = mgr.jobs.lock().ok().and_then(|j| j.get(&id).map(|c| c.pause_requested)).unwrap_or(false);
+            let paused = mgr
+                .jobs
+                .lock()
+                .ok()
+                .and_then(|j| j.get(&id).map(|c| c.pause_requested))
+                .unwrap_or(false);
             let job = mgr.update(&id, |j| match &res {
                 Ok(()) => {
                     j.state = JobState::Done;
@@ -172,17 +215,27 @@ impl TransferManager {
                         JobState::Cancelled => "cancelled",
                         _ => "error",
                     };
-                    let _ = mgr.db.with(|c| transfers::finish(c, &j.id, status, j.transferred, j.error.as_deref()));
-                    let action = if j.direction == Direction::Upload { "Dosya yüklendi" } else { "Dosya indirildi" };
+                    let _ = mgr.db.with(|c| {
+                        transfers::finish(c, &j.id, status, j.transferred, j.error.as_deref())
+                    });
+                    let action = if j.direction == Direction::Upload {
+                        "Dosya yüklendi"
+                    } else {
+                        "Dosya indirildi"
+                    };
                     if j.state == JobState::Done {
-                        audit::record(&mgr.db, &mgr.emitter, Audit {
-                            server_id: Some(&j.server_id),
-                            category: "files",
-                            action,
-                            detail: Some(&j.remote_path),
-                            status: "ok",
-                            actor: "user",
-                        });
+                        audit::record(
+                            &mgr.db,
+                            &mgr.emitter,
+                            Audit {
+                                server_id: Some(&j.server_id),
+                                category: "files",
+                                action,
+                                detail: Some(&j.remote_path),
+                                status: "ok",
+                                actor: "user",
+                            },
+                        );
                     }
                 }
             }
@@ -190,7 +243,12 @@ impl TransferManager {
     }
 
     async fn run(&self, id: &str, token: CancellationToken) -> AppResult<()> {
-        let job = self.jobs.lock().ok().and_then(|j| j.get(id).map(|c| c.job.clone())).ok_or(AppError::NotFound("aktarım".into()))?;
+        let job = self
+            .jobs
+            .lock()
+            .ok()
+            .and_then(|j| j.get(id).map(|c| c.job.clone()))
+            .ok_or(AppError::NotFound("aktarım".into()))?;
         let session = self.conn.get(&job.server_id).await?;
         let sftp = session.sftp().await?;
         let started = Instant::now();
@@ -201,7 +259,11 @@ impl TransferManager {
         match job.direction {
             Direction::Upload => {
                 let mut src = tokio::fs::File::open(&job.local_path).await?;
-                let flags = if offset == 0 { OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE } else { OpenFlags::CREATE | OpenFlags::WRITE };
+                let flags = if offset == 0 {
+                    OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
+                } else {
+                    OpenFlags::CREATE | OpenFlags::WRITE
+                };
                 let mut dst = sftp.open_with_flags(job.remote_path.clone(), flags).await?;
                 if offset > 0 {
                     src.seek(std::io::SeekFrom::Start(offset)).await?;
@@ -228,7 +290,12 @@ impl TransferManager {
                     tokio::fs::create_dir_all(p).await?;
                 }
                 let mut src = sftp.open(job.remote_path.clone()).await?;
-                let mut dst = tokio::fs::OpenOptions::new().create(true).write(true).truncate(offset == 0).open(&job.local_path).await?;
+                let mut dst = tokio::fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(offset == 0)
+                    .open(&job.local_path)
+                    .await?;
                 if offset > 0 {
                     src.seek(std::io::SeekFrom::Start(offset)).await?;
                     dst.seek(std::io::SeekFrom::Start(offset)).await?;
@@ -269,17 +336,27 @@ impl TransferManager {
     }
 
     /// Queue uploads of local files/directories into `remote_dir`.
-    pub async fn upload(self: &Arc<Self>, server_id: &str, local_paths: &[String], remote_dir: &str) -> AppResult<Vec<String>> {
+    pub async fn upload(
+        self: &Arc<Self>,
+        server_id: &str,
+        local_paths: &[String],
+        remote_dir: &str,
+    ) -> AppResult<Vec<String>> {
         let remote_dir = validate::normalize_remote(remote_dir)?;
         let session = self.conn.get(server_id).await?;
         let mut ids = Vec::new();
         for lp in local_paths {
             let p = PathBuf::from(lp);
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or_else(|| AppError::Validation("geçersiz yerel yol".into()))?;
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .ok_or_else(|| AppError::Validation("geçersiz yerel yol".into()))?;
             let meta = tokio::fs::metadata(&p).await?;
             if meta.is_dir() {
                 let base_remote = join(&remote_dir, &name);
-                let files = tokio::task::spawn_blocking(move || walk_local(&p)).await.map_err(|e| AppError::Internal(e.to_string()))??;
+                let files = tokio::task::spawn_blocking(move || walk_local(&p))
+                    .await
+                    .map_err(|e| AppError::Internal(e.to_string()))??;
                 let mut dirs: Vec<String> = vec![base_remote.clone()];
                 for (rel, _) in &files {
                     if let Some(parent) = Path::new(rel).parent() {
@@ -296,23 +373,45 @@ impl TransferManager {
                 }
                 for (rel, size) in files {
                     let local = Path::new(lp).join(&rel).to_string_lossy().into_owned();
-                    ids.push(self.add_job(server_id, Direction::Upload, local, join(&base_remote, &rel.replace('\\', "/")), size));
+                    ids.push(self.add_job(
+                        server_id,
+                        Direction::Upload,
+                        local,
+                        join(&base_remote, &rel.replace('\\', "/")),
+                        size,
+                    ));
                 }
             } else {
-                ids.push(self.add_job(server_id, Direction::Upload, lp.clone(), join(&remote_dir, &name), meta.len()));
+                ids.push(self.add_job(
+                    server_id,
+                    Direction::Upload,
+                    lp.clone(),
+                    join(&remote_dir, &name),
+                    meta.len(),
+                ));
             }
         }
         Ok(ids)
     }
 
     /// Queue downloads of remote files/directories into `local_dir`.
-    pub async fn download(self: &Arc<Self>, server_id: &str, remote_paths: &[String], local_dir: &str) -> AppResult<Vec<String>> {
+    pub async fn download(
+        self: &Arc<Self>,
+        server_id: &str,
+        remote_paths: &[String],
+        local_dir: &str,
+    ) -> AppResult<Vec<String>> {
         let session = self.conn.get(server_id).await?;
         let sftp = session.sftp().await?;
         let mut ids = Vec::new();
         for rp in remote_paths {
             let rp = validate::normalize_remote(rp)?;
-            let name = rp.rsplit('/').next().filter(|n| safe_component(n)).unwrap_or("indirilen").to_string();
+            let name = rp
+                .rsplit('/')
+                .next()
+                .filter(|n| safe_component(n))
+                .unwrap_or("indirilen")
+                .to_string();
             let meta = sftp.metadata(rp.clone()).await?;
             if meta.is_dir() {
                 let mut stack = vec![rp.clone()];
@@ -332,26 +431,53 @@ impl TransferManager {
                         if m.is_dir() {
                             stack.push(full);
                         } else if m.is_regular() {
-                            let rel = full.trim_start_matches(&rp).trim_start_matches('/').to_string();
+                            let rel = full
+                                .trim_start_matches(&rp)
+                                .trim_start_matches('/')
+                                .to_string();
                             if !rel.split('/').all(safe_component) {
                                 continue;
                             }
-                            let local = Path::new(local_dir).join(&name).join(rel).to_string_lossy().into_owned();
-                            ids.push(self.add_job(server_id, Direction::Download, local, full, m.size.unwrap_or(0)));
+                            let local = Path::new(local_dir)
+                                .join(&name)
+                                .join(rel)
+                                .to_string_lossy()
+                                .into_owned();
+                            ids.push(self.add_job(
+                                server_id,
+                                Direction::Download,
+                                local,
+                                full,
+                                m.size.unwrap_or(0),
+                            ));
                         }
                     }
                 }
             } else {
-                let local = Path::new(local_dir).join(&name).to_string_lossy().into_owned();
-                ids.push(self.add_job(server_id, Direction::Download, local, rp, meta.size.unwrap_or(0)));
+                let local = Path::new(local_dir)
+                    .join(&name)
+                    .to_string_lossy()
+                    .into_owned();
+                ids.push(self.add_job(
+                    server_id,
+                    Direction::Download,
+                    local,
+                    rp,
+                    meta.size.unwrap_or(0),
+                ));
             }
         }
         Ok(ids)
     }
 
     pub fn pause(&self, id: &str) -> AppResult<()> {
-        let mut jobs = self.jobs.lock().map_err(|_| AppError::Internal("kilit".into()))?;
-        let ctl = jobs.get_mut(id).ok_or(AppError::NotFound("aktarım".into()))?;
+        let mut jobs = self
+            .jobs
+            .lock()
+            .map_err(|_| AppError::Internal("kilit".into()))?;
+        let ctl = jobs
+            .get_mut(id)
+            .ok_or(AppError::NotFound("aktarım".into()))?;
         if matches!(ctl.job.state, JobState::Running | JobState::Queued) {
             ctl.pause_requested = true;
             ctl.cancel.cancel();
@@ -367,8 +493,13 @@ impl TransferManager {
 
     pub fn resume(self: &Arc<Self>, id: &str) -> AppResult<()> {
         {
-            let mut jobs = self.jobs.lock().map_err(|_| AppError::Internal("kilit".into()))?;
-            let ctl = jobs.get_mut(id).ok_or(AppError::NotFound("aktarım".into()))?;
+            let mut jobs = self
+                .jobs
+                .lock()
+                .map_err(|_| AppError::Internal("kilit".into()))?;
+            let ctl = jobs
+                .get_mut(id)
+                .ok_or(AppError::NotFound("aktarım".into()))?;
             if !matches!(ctl.job.state, JobState::Paused | JobState::Error) {
                 return Ok(());
             }
@@ -383,7 +514,10 @@ impl TransferManager {
     }
 
     pub fn cancel(&self, id: &str) -> AppResult<()> {
-        let mut jobs = self.jobs.lock().map_err(|_| AppError::Internal("kilit".into()))?;
+        let mut jobs = self
+            .jobs
+            .lock()
+            .map_err(|_| AppError::Internal("kilit".into()))?;
         if let Some(ctl) = jobs.get_mut(id) {
             ctl.pause_requested = false;
             ctl.cancel.cancel();
@@ -400,8 +534,16 @@ impl TransferManager {
     /// Remove finished jobs from the in-memory queue.
     pub fn clear_finished(&self) {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        jobs.retain(|_, c| matches!(c.job.state, JobState::Queued | JobState::Running | JobState::Paused));
-        self.order.lock().unwrap_or_else(|e| e.into_inner()).retain(|id| jobs.contains_key(id));
+        jobs.retain(|_, c| {
+            matches!(
+                c.job.state,
+                JobState::Queued | JobState::Running | JobState::Paused
+            )
+        });
+        self.order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|id| jobs.contains_key(id));
     }
 }
 
@@ -411,7 +553,9 @@ pub fn safe_component(n: &str) -> bool {
         && n != "."
         && n != ".."
         && !n.contains(['/', '\\', ':', '\0'])
-        && std::path::Path::new(n).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+        && std::path::Path::new(n)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
 /// Walk a local directory, returning (relative path, size) for every regular file.
@@ -426,7 +570,11 @@ fn walk_local(root: &Path) -> AppResult<Vec<(String, u64)>> {
             if ft.is_dir() {
                 stack.push(p);
             } else if ft.is_file() {
-                let rel = p.strip_prefix(root).map_err(|e| AppError::Internal(e.to_string()))?.to_string_lossy().into_owned();
+                let rel = p
+                    .strip_prefix(root)
+                    .map_err(|e| AppError::Internal(e.to_string()))?
+                    .to_string_lossy()
+                    .into_owned();
                 out.push((rel, e.metadata()?.len()));
             }
         }

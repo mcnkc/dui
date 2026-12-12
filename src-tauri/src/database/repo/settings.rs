@@ -4,7 +4,11 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub fn get(c: &Connection, key: &str) -> AppResult<Option<Value>> {
-    let v: Option<String> = c.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0)).optional()?;
+    let v: Option<String> = c
+        .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
+            r.get(0)
+        })
+        .optional()?;
     Ok(v.and_then(|s| serde_json::from_str(&s).ok()))
 }
 

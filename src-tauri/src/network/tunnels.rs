@@ -44,7 +44,13 @@ pub struct TunnelManager {
 
 impl TunnelManager {
     pub fn new(conn: Arc<ConnectionManager>, db: Arc<Db>, emitter: SharedEmitter) -> Arc<Self> {
-        Arc::new(Self { conn, db, emitter, running: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()) })
+        Arc::new(Self {
+            conn,
+            db,
+            emitter,
+            running: Mutex::new(HashMap::new()),
+            errors: Mutex::new(HashMap::new()),
+        })
     }
 
     /// Register a reconnect hook that restarts auto-start tunnels.
@@ -75,12 +81,21 @@ impl TunnelManager {
                 total_connections: r.total.load(Ordering::Relaxed),
                 error: None,
             },
-            None => TunnelStatus { id: id.into(), running: false, active_connections: 0, total_connections: 0, error },
+            None => TunnelStatus {
+                id: id.into(),
+                running: false,
+                active_connections: 0,
+                total_connections: 0,
+                error,
+            },
         }
     }
 
     fn emit(&self, id: &str) {
-        self.emitter.emit(TUNNEL_EVENT, serde_json::to_value(self.status(id)).unwrap_or_default());
+        self.emitter.emit(
+            TUNNEL_EVENT,
+            serde_json::to_value(self.status(id)).unwrap_or_default(),
+        );
     }
 
     fn set_error(&self, id: &str, e: Option<String>) {
@@ -105,7 +120,10 @@ impl TunnelManager {
             return Err(AppError::Validation("geçersiz bağlama portu".into()));
         }
         if t.kind != TunnelKind::Dynamic {
-            let h = t.dest_host.as_deref().ok_or_else(|| AppError::Validation("hedef ana makine gerekli".into()))?;
+            let h = t
+                .dest_host
+                .as_deref()
+                .ok_or_else(|| AppError::Validation("hedef ana makine gerekli".into()))?;
             crate::security::validate::host(h)?;
             if t.dest_port.unwrap_or(0) == 0 {
                 return Err(AppError::Validation("hedef port gerekli".into()));
@@ -120,10 +138,18 @@ impl TunnelManager {
     }
 
     pub async fn start(self: &Arc<Self>, id: &str) -> AppResult<TunnelStatus> {
-        if self.running.lock().map(|r| r.contains_key(id)).unwrap_or(false) {
+        if self
+            .running
+            .lock()
+            .map(|r| r.contains_key(id))
+            .unwrap_or(false)
+        {
             return Ok(self.status(id));
         }
-        let cfg = self.db.with(|c| repo::get(c, id))?.ok_or_else(|| AppError::NotFound("tünel".into()))?;
+        let cfg = self
+            .db
+            .with(|c| repo::get(c, id))?
+            .ok_or_else(|| AppError::NotFound("tünel".into()))?;
         Self::validate(&cfg)?;
         let session = self.conn.get(&cfg.server_id).await?;
         let cancel = session.shutdown.child_token();
@@ -131,20 +157,45 @@ impl TunnelManager {
         let total = Arc::new(AtomicU64::new(0));
         let res: AppResult<()> = match cfg.kind {
             TunnelKind::Local | TunnelKind::Dynamic => {
-                let listener = TcpListener::bind((cfg.bind_host.as_str(), cfg.bind_port)).await.map_err(|e| {
-                    AppError::Conflict(format!("{}:{} bağlanamadı (port kullanımda olabilir): {e}", cfg.bind_host, cfg.bind_port))
-                })?;
-                self.spawn_listener(cfg.clone(), session.clone(), listener, cancel.clone(), active.clone(), total.clone());
+                let listener = TcpListener::bind((cfg.bind_host.as_str(), cfg.bind_port))
+                    .await
+                    .map_err(|e| {
+                        AppError::Conflict(format!(
+                            "{}:{} bağlanamadı (port kullanımda olabilir): {e}",
+                            cfg.bind_host, cfg.bind_port
+                        ))
+                    })?;
+                self.spawn_listener(
+                    cfg.clone(),
+                    session.clone(),
+                    listener,
+                    cancel.clone(),
+                    active.clone(),
+                    total.clone(),
+                );
                 Ok(())
             }
             TunnelKind::Remote => {
-                let port = session.handle.tcpip_forward(cfg.bind_host.clone(), cfg.bind_port as u32).await?;
-                let bound = if port == 0 { cfg.bind_port as u32 } else { port };
+                let port = session
+                    .handle
+                    .tcpip_forward(cfg.bind_host.clone(), cfg.bind_port as u32)
+                    .await?;
+                let bound = if port == 0 {
+                    cfg.bind_port as u32
+                } else {
+                    port
+                };
                 session
                     .forwards
                     .lock()
                     .map_err(|_| AppError::Internal("kilit".into()))?
-                    .insert(bound, (cfg.dest_host.clone().unwrap_or_default(), cfg.dest_port.unwrap_or(0)));
+                    .insert(
+                        bound,
+                        (
+                            cfg.dest_host.clone().unwrap_or_default(),
+                            cfg.dest_port.unwrap_or(0),
+                        ),
+                    );
                 let s = session.clone();
                 let c = cancel.clone();
                 let (bh, bp) = (cfg.bind_host.clone(), bound);
@@ -160,31 +211,48 @@ impl TunnelManager {
         };
         res?;
         self.set_error(id, None);
-        self.running.lock().map_err(|_| AppError::Internal("kilit".into()))?.insert(
-            id.into(),
-            Running { server_id: cfg.server_id.clone(), cancel: cancel.clone(), active, total },
-        );
+        self.running
+            .lock()
+            .map_err(|_| AppError::Internal("kilit".into()))?
+            .insert(
+                id.into(),
+                Running {
+                    server_id: cfg.server_id.clone(),
+                    cancel: cancel.clone(),
+                    active,
+                    total,
+                },
+            );
         // Clean up when the session dies.
         let weak = Arc::downgrade(self);
         let tid = id.to_string();
         tokio::spawn(async move {
             cancel.cancelled().await;
             if let Some(m) = weak.upgrade() {
-                let was = m.running.lock().ok().and_then(|mut r| r.remove(&tid)).is_some();
+                let was = m
+                    .running
+                    .lock()
+                    .ok()
+                    .and_then(|mut r| r.remove(&tid))
+                    .is_some();
                 if was {
                     m.set_error(&tid, Some("SSH bağlantısı kesildi".into()));
                 }
                 m.emit(&tid);
             }
         });
-        audit::record(&self.db, &self.emitter, Audit {
-            server_id: Some(&cfg.server_id),
-            category: "network",
-            action: "Tünel başlatıldı",
-            detail: Some(&describe(&cfg)),
-            status: "ok",
-            actor: "user",
-        });
+        audit::record(
+            &self.db,
+            &self.emitter,
+            Audit {
+                server_id: Some(&cfg.server_id),
+                category: "network",
+                action: "Tünel başlatıldı",
+                detail: Some(&describe(&cfg)),
+                status: "ok",
+                actor: "user",
+            },
+        );
         self.emit(id);
         Ok(self.status(id))
     }
@@ -222,17 +290,25 @@ impl TunnelManager {
     }
 
     pub async fn stop(&self, id: &str) -> AppResult<()> {
-        let r = self.running.lock().map_err(|_| AppError::Internal("kilit".into()))?.remove(id);
+        let r = self
+            .running
+            .lock()
+            .map_err(|_| AppError::Internal("kilit".into()))?
+            .remove(id);
         if let Some(r) = r {
             r.cancel.cancel();
-            audit::record(&self.db, &self.emitter, Audit {
-                server_id: Some(&r.server_id),
-                category: "network",
-                action: "Tünel durduruldu",
-                detail: None,
-                status: "ok",
-                actor: "user",
-            });
+            audit::record(
+                &self.db,
+                &self.emitter,
+                Audit {
+                    server_id: Some(&r.server_id),
+                    category: "network",
+                    action: "Tünel durduruldu",
+                    detail: None,
+                    status: "ok",
+                    actor: "user",
+                },
+            );
         }
         self.set_error(id, None);
         self.emit(id);
@@ -240,14 +316,30 @@ impl TunnelManager {
     }
 
     pub fn running_for(&self, server_id: &str) -> Vec<String> {
-        self.running.lock().map(|r| r.iter().filter(|(_, v)| v.server_id == server_id).map(|(k, _)| k.clone()).collect()).unwrap_or_default()
+        self.running
+            .lock()
+            .map(|r| {
+                r.iter()
+                    .filter(|(_, v)| v.server_id == server_id)
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 
-async fn forward_one(session: &ServerSession, cfg: &TunnelConfig, sock: &mut TcpStream, peer: std::net::SocketAddr) -> std::io::Result<()> {
+async fn forward_one(
+    session: &ServerSession,
+    cfg: &TunnelConfig,
+    sock: &mut TcpStream,
+    peer: std::net::SocketAddr,
+) -> std::io::Result<()> {
     let (host, port) = match cfg.kind {
         TunnelKind::Dynamic => socks::handshake(sock).await?,
-        _ => (cfg.dest_host.clone().unwrap_or_default(), cfg.dest_port.unwrap_or(0)),
+        _ => (
+            cfg.dest_host.clone().unwrap_or_default(),
+            cfg.dest_port.unwrap_or(0),
+        ),
     };
     let ch = session
         .handle
@@ -274,8 +366,20 @@ async fn forward_one(session: &ServerSession, cfg: &TunnelConfig, sock: &mut Tcp
 
 pub fn describe(t: &TunnelConfig) -> String {
     match t.kind {
-        TunnelKind::Local => format!("L {}:{} → {}:{}", t.bind_host, t.bind_port, t.dest_host.as_deref().unwrap_or("?"), t.dest_port.unwrap_or(0)),
-        TunnelKind::Remote => format!("R {}:{} → {}:{}", t.bind_host, t.bind_port, t.dest_host.as_deref().unwrap_or("?"), t.dest_port.unwrap_or(0)),
+        TunnelKind::Local => format!(
+            "L {}:{} → {}:{}",
+            t.bind_host,
+            t.bind_port,
+            t.dest_host.as_deref().unwrap_or("?"),
+            t.dest_port.unwrap_or(0)
+        ),
+        TunnelKind::Remote => format!(
+            "R {}:{} → {}:{}",
+            t.bind_host,
+            t.bind_port,
+            t.dest_host.as_deref().unwrap_or("?"),
+            t.dest_port.unwrap_or(0)
+        ),
         TunnelKind::Dynamic => format!("D SOCKS5 {}:{}", t.bind_host, t.bind_port),
     }
 }

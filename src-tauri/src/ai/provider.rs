@@ -71,7 +71,10 @@ pub fn parse_content(content: &Value) -> (String, Vec<FunctionCall>) {
                 calls.push(FunctionCall {
                     id: fc["id"].as_str().map(str::to_owned),
                     name: fc["name"].as_str().unwrap_or_default().to_string(),
-                    args: fc.get("args").cloned().unwrap_or(Value::Object(Default::default())),
+                    args: fc
+                        .get("args")
+                        .cloned()
+                        .unwrap_or(Value::Object(Default::default())),
                 });
             }
         }

@@ -4,7 +4,13 @@ use crate::terminal::TermEvent;
 use tauri::ipc::Channel;
 
 #[tauri::command]
-pub async fn terminal_open(state: State<'_>, server_id: String, cols: u32, rows: u32, on_event: Channel<TermEvent>) -> AppResult<String> {
+pub async fn terminal_open(
+    state: State<'_>,
+    server_id: String,
+    cols: u32,
+    rows: u32,
+    on_event: Channel<TermEvent>,
+) -> AppResult<String> {
     state.terminals.open(&server_id, cols, rows, on_event).await
 }
 

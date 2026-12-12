@@ -11,7 +11,13 @@ pub fn insert(c: &Connection, t: &TransferRecord) -> AppResult<()> {
     Ok(())
 }
 
-pub fn finish(c: &Connection, id: &str, status: &str, size: u64, error: Option<&str>) -> AppResult<()> {
+pub fn finish(
+    c: &Connection,
+    id: &str,
+    status: &str,
+    size: u64,
+    error: Option<&str>,
+) -> AppResult<()> {
     c.execute(
         "UPDATE transfers SET status=?2, size=?3, error=?4, finished_at=?5 WHERE id=?1",
         params![id, status, size as i64, error, now()],

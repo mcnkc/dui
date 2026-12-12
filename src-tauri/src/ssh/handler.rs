@@ -33,12 +33,21 @@ pub fn describe_key(key: &PublicKeyOrCertificate) -> (String, String, String) {
     };
     let algo = key_data.algorithm().to_string();
     let fp = key_data.fingerprint(HashAlg::Sha256).to_string();
-    let pk = russh::keys::PublicKey::from(key_data).to_openssh().unwrap_or_default();
+    let pk = russh::keys::PublicKey::from(key_data)
+        .to_openssh()
+        .unwrap_or_default();
     (algo, fp, pk)
 }
 
 /// Pure decision function, unit-tested separately from the network layer.
-pub fn evaluate(host: &str, port: u16, known: &[KnownHost], algo: &str, fp: &str, pk: &str) -> HostKeyOutcome {
+pub fn evaluate(
+    host: &str,
+    port: u16,
+    known: &[KnownHost],
+    algo: &str,
+    fp: &str,
+    pk: &str,
+) -> HostKeyOutcome {
     let info = |expected: Option<String>| HostKeyInfo {
         host: host.to_string(),
         port,
@@ -63,7 +72,10 @@ pub fn evaluate(host: &str, port: u16, known: &[KnownHost], algo: &str, fp: &str
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
 
-    async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+    async fn check_server_key(
+        &mut self,
+        key: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
         let (algo, fp, pk) = describe_key(key);
         let outcome = evaluate(&self.host, self.port, &self.known, &algo, &fp, &pk);
         let ok = matches!(outcome, HostKeyOutcome::Trusted);
@@ -83,9 +95,15 @@ impl client::Handler for ClientHandler {
         reply: client::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
-        let target = self.forwards.lock().ok().and_then(|t| t.get(&connected_port).cloned());
+        let target = self
+            .forwards
+            .lock()
+            .ok()
+            .and_then(|t| t.get(&connected_port).cloned());
         let Some((lhost, lport)) = target else {
-            reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+            reply
+                .reject(russh::ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
             return Ok(());
         };
         reply.accept().await;
@@ -110,25 +128,62 @@ mod tests {
     use super::*;
 
     fn kh(t: &str, fp: &str) -> KnownHost {
-        KnownHost { host: "h".into(), port: 22, key_type: t.into(), fingerprint: fp.into(), public_key: String::new(), added_at: String::new() }
+        KnownHost {
+            host: "h".into(),
+            port: 22,
+            key_type: t.into(),
+            fingerprint: fp.into(),
+            public_key: String::new(),
+            added_at: String::new(),
+        }
     }
 
     #[test]
     fn unknown_host_is_not_trusted() {
-        assert!(matches!(evaluate("h", 22, &[], "ssh-ed25519", "SHA256:a", ""), HostKeyOutcome::Unknown(_)));
+        assert!(matches!(
+            evaluate("h", 22, &[], "ssh-ed25519", "SHA256:a", ""),
+            HostKeyOutcome::Unknown(_)
+        ));
     }
 
     #[test]
     fn matching_fingerprint_trusted() {
-        assert!(matches!(evaluate("h", 22, &[kh("ssh-ed25519", "SHA256:a")], "ssh-ed25519", "SHA256:a", ""), HostKeyOutcome::Trusted));
+        assert!(matches!(
+            evaluate(
+                "h",
+                22,
+                &[kh("ssh-ed25519", "SHA256:a")],
+                "ssh-ed25519",
+                "SHA256:a",
+                ""
+            ),
+            HostKeyOutcome::Trusted
+        ));
     }
 
     #[test]
     fn changed_key_is_mismatch() {
-        match evaluate("h", 22, &[kh("ssh-ed25519", "SHA256:a")], "ssh-ed25519", "SHA256:b", "") {
+        match evaluate(
+            "h",
+            22,
+            &[kh("ssh-ed25519", "SHA256:a")],
+            "ssh-ed25519",
+            "SHA256:b",
+            "",
+        ) {
             HostKeyOutcome::Mismatch(i) => assert_eq!(i.expected.as_deref(), Some("SHA256:a")),
             other => panic!("beklenmeyen: {other:?}"),
         }
-        assert!(matches!(evaluate("h", 22, &[kh("ssh-rsa", "SHA256:a")], "ssh-ed25519", "SHA256:b", ""), HostKeyOutcome::Mismatch(_)));
+        assert!(matches!(
+            evaluate(
+                "h",
+                22,
+                &[kh("ssh-rsa", "SHA256:a")],
+                "ssh-ed25519",
+                "SHA256:b",
+                ""
+            ),
+            HostKeyOutcome::Mismatch(_)
+        ));
     }
 }

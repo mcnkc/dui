@@ -31,24 +31,39 @@ pub fn list(c: &Connection, limit: u32) -> AppResult<Vec<Conversation>> {
 }
 
 pub fn exists(c: &Connection, id: &str) -> AppResult<bool> {
-    Ok(c.query_row("SELECT COUNT(*) FROM ai_conversations WHERE id=?1", [id], |r| r.get::<_, i64>(0))? > 0)
+    Ok(c.query_row(
+        "SELECT COUNT(*) FROM ai_conversations WHERE id=?1",
+        [id],
+        |r| r.get::<_, i64>(0),
+    )? > 0)
 }
 
-pub fn add_message(c: &Connection, conversation_id: &str, role: &str, content: &Value) -> AppResult<()> {
+pub fn add_message(
+    c: &Connection,
+    conversation_id: &str,
+    role: &str,
+    content: &Value,
+) -> AppResult<()> {
     let ts = now();
     c.execute(
         "INSERT INTO ai_messages (conversation_id,role,content,created_at) VALUES (?1,?2,?3,?4)",
         params![conversation_id, role, serde_json::to_string(content)?, ts],
     )?;
-    c.execute("UPDATE ai_conversations SET updated_at=?2 WHERE id=?1", params![conversation_id, ts])?;
+    c.execute(
+        "UPDATE ai_conversations SET updated_at=?2 WHERE id=?1",
+        params![conversation_id, ts],
+    )?;
     Ok(())
 }
 
 /// Returns (role, content) pairs in chronological order.
 pub fn messages(c: &Connection, conversation_id: &str) -> AppResult<Vec<(String, Value)>> {
-    let mut st = c.prepare("SELECT role,content FROM ai_messages WHERE conversation_id=?1 ORDER BY id")?;
+    let mut st =
+        c.prepare("SELECT role,content FROM ai_messages WHERE conversation_id=?1 ORDER BY id")?;
     let rows = st
-        .query_map([conversation_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .query_map([conversation_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
         .filter_map(|r| r.ok())
         .map(|(role, s)| (role, serde_json::from_str(&s).unwrap_or(Value::Null)))
         .collect();

@@ -7,7 +7,14 @@ export function AlertsSection() {
   const pct = (key: string, label: string) => (
     <SettingRow key={key} label={label} hint="Bu değerin üzerine çıkınca uyarı gösterilir">
       <div className="flex items-center gap-2">
-        <Input className="mono w-20" type="number" min={10} max={100} value={get(key, 90)} onChange={(e) => set(key, Number(e.target.value))} />
+        <Input
+          className="mono w-20"
+          type="number"
+          min={10}
+          max={100}
+          value={get(key, 90)}
+          onChange={(e) => set(key, Number(e.target.value))}
+        />
         <span className="text-t3">%</span>
       </div>
     </SettingRow>
@@ -17,9 +24,15 @@ export function AlertsSection() {
       <Section title="İzleme" sub="Metrikler ajan kurulmadan SSH üzerinden /proc okunarak toplanır.">
         <div className="card !py-1">
           <SettingRow label="Örnekleme aralığı" hint="Daha kısa aralık daha fazla SSH trafiği üretir">
-            <Select className="w-32" value={get("monitoring.intervalSec", 3)} onChange={(e) => set("monitoring.intervalSec", Number(e.target.value))}>
+            <Select
+              className="w-32"
+              value={get("monitoring.intervalSec", 3)}
+              onChange={(e) => set("monitoring.intervalSec", Number(e.target.value))}
+            >
               {[2, 3, 5, 10, 30].map((n) => (
-                <option key={n} value={n}>{n} saniye</option>
+                <option key={n} value={n}>
+                  {n} saniye
+                </option>
               ))}
             </Select>
           </SettingRow>

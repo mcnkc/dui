@@ -50,7 +50,8 @@ pub async fn handshake(sock: &mut TcpStream) -> std::io::Result<(String, u16)> {
 }
 
 pub async fn reply(sock: &mut TcpStream, ok: bool) -> std::io::Result<()> {
-    sock.write_all(&[5, if ok { 0 } else { 5 }, 0, 1, 0, 0, 0, 0, 0, 0]).await
+    sock.write_all(&[5, if ok { 0 } else { 5 }, 0, 1, 0, 0, 0, 0, 0, 0])
+        .await
 }
 
 #[cfg(test)]

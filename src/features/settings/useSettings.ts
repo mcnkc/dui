@@ -9,6 +9,6 @@ export function useSettings() {
     mutationFn: ({ key, value }: { key: string; value: unknown }) => settingsApi.set(key, value),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
   });
-  const get = <T,>(key: string, def: T): T => (q.data?.[key] as T | undefined) ?? def;
+  const get = <T>(key: string, def: T): T => (q.data?.[key] as T | undefined) ?? def;
   return { settings: q.data, get, set: (key: string, value: unknown) => m.mutate({ key, value }) };
 }

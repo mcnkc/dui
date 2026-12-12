@@ -10,8 +10,18 @@ function inline(text: string, key: string): ReactNode[] {
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const tok = m[0];
-    if (tok.startsWith("`")) out.push(<code key={`${key}c${i++}`} className="mono rounded bg-s3 px-1 text-[12px] text-t1">{tok.slice(1, -1)}</code>);
-    else out.push(<b key={`${key}b${i++}`} className="font-medium text-t1">{tok.slice(2, -2)}</b>);
+    if (tok.startsWith("`"))
+      out.push(
+        <code key={`${key}c${i++}`} className="mono rounded bg-s3 px-1 text-[12px] text-t1">
+          {tok.slice(1, -1)}
+        </code>,
+      );
+    else
+      out.push(
+        <b key={`${key}b${i++}`} className="font-medium text-t1">
+          {tok.slice(2, -2)}
+        </b>,
+      );
     last = m.index + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -24,7 +34,9 @@ export function RichText({ text }: { text: string }) {
     <>
       {parts.map((part, i) =>
         i % 2 === 1 ? (
-          <div key={i} className="cmd mb-2">{part.replace(/\n$/, "")}</div>
+          <div key={i} className="cmd mb-2">
+            {part.replace(/\n$/, "")}
+          </div>
         ) : (
           <Fragment key={i}>
             {part

@@ -23,7 +23,11 @@ export function ServersSection() {
     <Section
       title="Sunucu profilleri"
       sub="DUI AI izin kipi her sunucu için ayrı ayarlanır."
-      actions={<Button variant="primary" icon={<Plus />} onClick={openNew}>Sunucu ekle</Button>}
+      actions={
+        <Button variant="primary" icon={<Plus />} onClick={openNew}>
+          Sunucu ekle
+        </Button>
+      }
     >
       {servers.length === 0 ? (
         <EmptyState title="Sunucu yok" className="!min-h-[160px]" />

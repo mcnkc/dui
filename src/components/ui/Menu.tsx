@@ -13,14 +13,27 @@ export interface MenuEntry {
   hint?: string;
 }
 
-function Items({ items, Item, Separator }: { items: MenuEntry[]; Item: typeof M.Item | typeof C.Item; Separator: typeof M.Separator | typeof C.Separator }) {
+function Items({
+  items,
+  Item,
+  Separator,
+}: {
+  items: MenuEntry[];
+  Item: typeof M.Item | typeof C.Item;
+  Separator: typeof M.Separator | typeof C.Separator;
+}) {
   return (
     <>
       {items.map((it, i) =>
         it.separator ? (
           <Separator key={`s${i}`} className="menu-sep" />
         ) : (
-          <Item key={it.label} className={cn("menu-item", it.danger && "d")} disabled={it.disabled} onSelect={() => it.onSelect?.()}>
+          <Item
+            key={it.label}
+            className={cn("menu-item", it.danger && "d")}
+            disabled={it.disabled}
+            onSelect={() => it.onSelect?.()}
+          >
             {it.icon}
             <span className="flex-1">{it.label}</span>
             {it.hint && <span className="text-[11px] text-t3">{it.hint}</span>}
@@ -31,7 +44,15 @@ function Items({ items, Item, Separator }: { items: MenuEntry[]; Item: typeof M.
   );
 }
 
-export function DropdownMenu({ trigger, items, align = "end" }: { trigger: ReactNode; items: MenuEntry[]; align?: "start" | "end" }) {
+export function DropdownMenu({
+  trigger,
+  items,
+  align = "end",
+}: {
+  trigger: ReactNode;
+  items: MenuEntry[];
+  align?: "start" | "end";
+}) {
   return (
     <M.Root modal={false}>
       <M.Trigger asChild>{trigger}</M.Trigger>

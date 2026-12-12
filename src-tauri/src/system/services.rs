@@ -39,7 +39,14 @@ pub fn parse_units(units: &str, files: &str) -> Vec<Service> {
             let active = p.next()?.to_string();
             let sub = p.next()?.to_string();
             let description = p.collect::<Vec<_>>().join(" ");
-            Some(Service { enabled: enabled.get(&name).cloned(), name, load, active, sub, description })
+            Some(Service {
+                enabled: enabled.get(&name).cloned(),
+                name,
+                load,
+                active,
+                sub,
+                description,
+            })
         })
         .collect();
     // Include installed-but-not-loaded units (e.g. disabled services).
@@ -61,11 +68,17 @@ pub fn parse_units(units: &str, files: &str) -> Vec<Service> {
 
 pub async fn list(s: &ServerSession) -> AppResult<Vec<Service>> {
     let units = s
-        .exec("systemctl list-units --type=service --all --no-legend --no-pager --plain", ExecOptions::timeout(30))
+        .exec(
+            "systemctl list-units --type=service --all --no-legend --no-pager --plain",
+            ExecOptions::timeout(30),
+        )
         .await?
         .check()?;
     let files = s
-        .exec("systemctl list-unit-files --type=service --no-legend --no-pager", ExecOptions::timeout(30))
+        .exec(
+            "systemctl list-unit-files --type=service --no-legend --no-pager",
+            ExecOptions::timeout(30),
+        )
         .await?;
     Ok(parse_units(&units.stdout, &files.stdout))
 }
@@ -79,26 +92,52 @@ pub async fn action(s: &ServerSession, name: &str, action: &str) -> AppResult<St
     let u = unit(name)?;
     match action {
         "start" | "stop" | "restart" | "reload" | "enable" | "disable" => {}
-        _ => return Err(AppError::Validation(format!("bilinmeyen servis işlemi: {action}"))),
+        _ => {
+            return Err(AppError::Validation(format!(
+                "bilinmeyen servis işlemi: {action}"
+            )))
+        }
     }
-    if matches!(action, "stop" | "disable") && matches!(u.trim_end_matches(".service"), "ssh" | "sshd") {
-        return Err(AppError::Validation("SSH servisini durdurmak bu bağlantıyı keser; DUI bunu engeller".into()));
+    if matches!(action, "stop" | "disable")
+        && matches!(u.trim_end_matches(".service"), "ssh" | "sshd")
+    {
+        return Err(AppError::Validation(
+            "SSH servisini durdurmak bu bağlantıyı keser; DUI bunu engeller".into(),
+        ));
     }
-    let out = s.exec_privileged(&cmd("systemctl", &[action, &u]), ExecOptions::timeout(120)).await?.check()?;
+    let out = s
+        .exec_privileged(&cmd("systemctl", &[action, &u]), ExecOptions::timeout(120))
+        .await?
+        .check()?;
     Ok(out.stdout + &out.stderr)
 }
 
 pub async fn status(s: &ServerSession, name: &str) -> AppResult<String> {
     let u = unit(name)?;
-    Ok(s.exec(&format!("systemctl status {} --no-pager -l 2>&1", quote(&u)), ExecOptions::timeout(30)).await?.stdout)
+    Ok(s.exec(
+        &format!("systemctl status {} --no-pager -l 2>&1", quote(&u)),
+        ExecOptions::timeout(30),
+    )
+    .await?
+    .stdout)
 }
 
 pub async fn logs(s: &ServerSession, name: &str, lines: u32) -> AppResult<String> {
     let u = unit(name)?;
-    let c = format!("journalctl -u {} -n {} --no-pager -o short-iso 2>&1", quote(&u), lines.min(5000));
+    let c = format!(
+        "journalctl -u {} -n {} --no-pager -o short-iso 2>&1",
+        quote(&u),
+        lines.min(5000)
+    );
     let out = s.exec(&c, ExecOptions::timeout(60)).await?;
-    if out.stdout.contains("No journal files") || out.stdout.contains("insufficient permissions") || out.stdout.contains("not seeing messages") {
-        return Ok(s.exec_privileged(&c, ExecOptions::timeout(60)).await?.stdout);
+    if out.stdout.contains("No journal files")
+        || out.stdout.contains("insufficient permissions")
+        || out.stdout.contains("not seeing messages")
+    {
+        return Ok(s
+            .exec_privileged(&c, ExecOptions::timeout(60))
+            .await?
+            .stdout);
     }
     Ok(out.stdout)
 }
@@ -116,6 +155,9 @@ mod tests {
         let n = s.iter().find(|x| x.name == "nginx.service").unwrap();
         assert_eq!(n.sub, "running");
         assert_eq!(n.enabled.as_deref(), Some("enabled"));
-        assert_eq!(s.iter().find(|x| x.name == "foo.service").unwrap().active, "failed");
+        assert_eq!(
+            s.iter().find(|x| x.name == "foo.service").unwrap().active,
+            "failed"
+        );
     }
 }

@@ -27,7 +27,8 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let db = Arc::new(database::Db::open(&dir.join("dui.sqlite3")).map_err(|e| e.to_string())?);
+            let db =
+                Arc::new(database::Db::open(&dir.join("dui.sqlite3")).map_err(|e| e.to_string())?);
             let _ = db.with(database::repo::deployments::fail_stale_runs);
             let emitter: SharedEmitter = Arc::new(TauriEmitter(app.handle().clone()));
             let conn = ssh::ConnectionManager::new(db.clone(), emitter.clone());
@@ -37,8 +38,26 @@ pub fn run() {
             tunnels.install_hooks();
             let monitor = Arc::new(monitoring::Monitor::new());
             let logs = monitoring::logs::LogStreams::new(conn.clone());
-            let ai = ai::AiService::new(db.clone(), emitter.clone(), conn.clone(), monitor.clone(), transfers.clone(), tunnels.clone());
-            app.manage(AppState { db, emitter, conn, terminals, transfers, tunnels, ai, monitor, logs, ops: Default::default() });
+            let ai = ai::AiService::new(
+                db.clone(),
+                emitter.clone(),
+                conn.clone(),
+                monitor.clone(),
+                transfers.clone(),
+                tunnels.clone(),
+            );
+            app.manage(AppState {
+                db,
+                emitter,
+                conn,
+                terminals,
+                transfers,
+                tunnels,
+                ai,
+                monitor,
+                logs,
+                ops: Default::default(),
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

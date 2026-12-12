@@ -26,15 +26,29 @@ impl russh::server::Handler for TestServer {
     type Error = russh::Error;
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
-        Ok(if user == "deploy" && password == "s3cret" { Auth::Accept } else { Auth::reject() })
+        Ok(if user == "deploy" && password == "s3cret" {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        })
     }
 
-    async fn channel_open_session(&mut self, _: Channel<Msg>, reply: russh::server::ChannelOpenHandle, _: &mut Session) -> Result<(), Self::Error> {
+    async fn channel_open_session(
+        &mut self,
+        _: Channel<Msg>,
+        reply: russh::server::ChannelOpenHandle,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
         reply.accept().await;
         Ok(())
     }
 
-    async fn exec_request(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> Result<(), Self::Error> {
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
         let cmd = String::from_utf8_lossy(data).to_string();
         let code = if cmd == "true" { 0 } else { 1 };
@@ -49,7 +63,8 @@ impl russh::server::Handler for TestServer {
 }
 
 async fn start_server() -> u16 {
-    let key = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
+    let key =
+        russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
     let config = Arc::new(russh::server::Config {
         keys: vec![key],
         auth_rejection_time: std::time::Duration::from_millis(10),
@@ -103,21 +118,46 @@ async fn host_key_flow_auth_and_exec() {
     assert!(info.fingerprint.starts_with("SHA256:"));
 
     // 2. After explicit trust, password auth + exec work.
-    db.with(|c| hosts::trust(c, &info.host, info.port, &info.key_type, &info.fingerprint, &info.public_key)).unwrap();
-    let latency = mgr.test(&p, Some("s3cret")).await.expect("bağlantı başarılı olmalı");
+    db.with(|c| {
+        hosts::trust(
+            c,
+            &info.host,
+            info.port,
+            &info.key_type,
+            &info.fingerprint,
+            &info.public_key,
+        )
+    })
+    .unwrap();
+    let latency = mgr
+        .test(&p, Some("s3cret"))
+        .await
+        .expect("bağlantı başarılı olmalı");
     assert!(latency < 5_000);
 
     // 3. Wrong password is reported as an authentication failure.
-    assert!(matches!(mgr.test(&p, Some("wrong")).await, Err(AppError::AuthFailed(_))));
+    assert!(matches!(
+        mgr.test(&p, Some("wrong")).await,
+        Err(AppError::AuthFailed(_))
+    ));
 
     // 4. A changed key for a known host is a mismatch.
     db.with(|c| {
         hosts::remove(c, &info.host, info.port)?;
-        hosts::trust(c, &info.host, info.port, &info.key_type, "SHA256:different", "x")
+        hosts::trust(
+            c,
+            &info.host,
+            info.port,
+            &info.key_type,
+            "SHA256:different",
+            "x",
+        )
     })
     .unwrap();
     match mgr.test(&p, Some("s3cret")).await {
-        Err(AppError::HostKeyMismatch(i)) => assert_eq!(i.expected.as_deref(), Some("SHA256:different")),
+        Err(AppError::HostKeyMismatch(i)) => {
+            assert_eq!(i.expected.as_deref(), Some("SHA256:different"))
+        }
         other => panic!("beklenen HostKeyMismatch, gelen {other:?}"),
     }
 }

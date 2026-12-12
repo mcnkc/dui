@@ -35,8 +35,15 @@ impl ExecOutput {
         if self.ok() {
             Ok(self)
         } else {
-            let msg = if self.stderr.trim().is_empty() { self.stdout.clone() } else { self.stderr.clone() };
-            Err(AppError::Command { code: self.exit_code, stderr: msg.trim().chars().take(4000).collect() })
+            let msg = if self.stderr.trim().is_empty() {
+                self.stdout.clone()
+            } else {
+                self.stderr.clone()
+            };
+            Err(AppError::Command {
+                code: self.exit_code,
+                stderr: msg.trim().chars().take(4000).collect(),
+            })
         }
     }
 }
@@ -50,13 +57,20 @@ pub struct ExecOptions {
 
 impl Default for ExecOptions {
     fn default() -> Self {
-        Self { timeout: DEFAULT_TIMEOUT, cancel: None, stdin: None }
+        Self {
+            timeout: DEFAULT_TIMEOUT,
+            cancel: None,
+            stdin: None,
+        }
     }
 }
 
 impl ExecOptions {
     pub fn timeout(secs: u64) -> Self {
-        Self { timeout: Duration::from_secs(secs), ..Default::default() }
+        Self {
+            timeout: Duration::from_secs(secs),
+            ..Default::default()
+        }
     }
 }
 
@@ -74,7 +88,13 @@ pub struct ServerSession {
 }
 
 impl ServerSession {
-    pub fn new(server_id: String, username: String, handle: Handle<ClientHandler>, forwards: ForwardTable, sudo_password: Option<String>) -> Self {
+    pub fn new(
+        server_id: String,
+        username: String,
+        handle: Handle<ClientHandler>,
+        forwards: ForwardTable,
+        sudo_password: Option<String>,
+    ) -> Self {
         Self {
             server_id,
             username,
@@ -164,11 +184,16 @@ impl ServerSession {
         if self.username == "root" {
             return self.exec(&format!("sh -c {}", quote(script)), opts).await;
         }
-        let probe = self.exec("sudo -n sh -c true", ExecOptions::timeout(15)).await?;
+        let probe = self
+            .exec("sudo -n sh -c true", ExecOptions::timeout(15))
+            .await?;
         if probe.ok() {
-            return self.exec(&format!("sudo -n sh -c {}", quote(script)), opts).await;
+            return self
+                .exec(&format!("sudo -n sh -c {}", quote(script)), opts)
+                .await;
         }
-        let needs_pw = probe.stderr.contains("password") || probe.stderr.contains("terminal is required");
+        let needs_pw =
+            probe.stderr.contains("password") || probe.stderr.contains("terminal is required");
         match (&self.sudo_password, needs_pw) {
             (Some(pw), true) => {
                 let mut stdin = pw.clone().into_bytes();
@@ -211,7 +236,10 @@ impl ServerSession {
 
     pub async fn close(&self) {
         self.shutdown.cancel();
-        let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "", "tr").await;
+        let _ = self
+            .handle
+            .disconnect(russh::Disconnect::ByApplication, "", "tr")
+            .await;
     }
 }
 

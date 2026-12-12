@@ -1,5 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { MessageSquare, PanelLeft, Plug, Plus, Search, Server, Sparkles, SquareTerminal, Unplug } from "lucide-react";
+import {
+  MessageSquare,
+  PanelLeft,
+  Plug,
+  Plus,
+  Search,
+  Server,
+  Sparkles,
+  SquareTerminal,
+  Unplug,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ALL_NAV } from "@/components/sidebar/nav";
 import { useServerDialog } from "@/features/servers/serverDialog";
@@ -12,7 +22,7 @@ import { snippetsApi } from "@/services/general";
 import { serversApi } from "@/services/servers";
 import { useServers } from "@/stores/servers";
 import { useUi } from "@/stores/ui";
-import { useAi } from "@/stores/ai";
+import { sendToTerminal } from "@/features/terminal/bus";
 
 interface Item {
   group: string;
@@ -32,7 +42,11 @@ export function CommandPalette() {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const { data: snippets = [] } = useQuery({ queryKey: ["snippets", server?.id ?? null], queryFn: () => snippetsApi.list(server?.id), enabled: open });
+  const { data: snippets = [] } = useQuery({
+    queryKey: ["snippets", server?.id ?? null],
+    queryFn: () => snippetsApi.list(server?.id),
+    enabled: open,
+  });
 
   useHotkey("mod+k", (e) => {
     e.preventDefault();
@@ -65,8 +79,18 @@ export function CommandPalette() {
     if (server) {
       all.push(
         connected
-          ? { group: "Eylemler", label: `${server.name} bağlantısını kes`, icon: <Unplug />, run: () => void serversApi.disconnect(server.id) }
-          : { group: "Eylemler", label: `${server.name} sunucusuna bağlan`, icon: <Plug />, run: () => void connectWithVerification(server.id) },
+          ? {
+              group: "Eylemler",
+              label: `${server.name} bağlantısını kes`,
+              icon: <Unplug />,
+              run: () => void serversApi.disconnect(server.id),
+            }
+          : {
+              group: "Eylemler",
+              label: `${server.name} sunucusuna bağlan`,
+              icon: <Plug />,
+              run: () => void connectWithVerification(server.id),
+            },
       );
     }
     for (const s of servers) {
@@ -89,14 +113,15 @@ export function CommandPalette() {
         hint: sn.command.slice(0, 40),
         icon: <SquareTerminal />,
         run: () => {
-          useAi.getState(); // keep store warm
           go("terminal");
-          window.dispatchEvent(new CustomEvent("dui:terminal-insert", { detail: sn.command }));
+          sendToTerminal(sn.command);
         },
       });
     }
     const needle = q.trim().toLocaleLowerCase("tr");
-    return needle ? all.filter((i) => `${i.label} ${i.hint ?? ""}`.toLocaleLowerCase("tr").includes(needle)) : all;
+    return needle
+      ? all.filter((i) => `${i.label} ${i.hint ?? ""}`.toLocaleLowerCase("tr").includes(needle))
+      : all;
   }, [q, server, servers, connected, snippets, go, toggleSidebar, toggleAi, setAiOpen, openNew, setActive]);
 
   const safeSel = Math.min(sel, Math.max(items.length - 1, 0));
@@ -128,7 +153,8 @@ export function CommandPalette() {
             onKeyDown={(e) => {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
-                if (items.length) setSel((safeSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length);
+                if (items.length)
+                  setSel((safeSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length);
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 pick(safeSel);
@@ -137,7 +163,9 @@ export function CommandPalette() {
               }
             }}
           />
-          <span className="mono rounded border border-b-2 border-ln2 bg-s3 px-1.5 text-[11px] text-t2">Esc</span>
+          <span className="mono rounded border border-b-2 border-ln2 bg-s3 px-1.5 text-[11px] text-t2">
+            Esc
+          </span>
         </div>
         <div className="cpl" ref={listRef}>
           {items.length === 0 && <div className="cpe">Sonuç bulunamadı</div>}
@@ -147,7 +175,11 @@ export function CommandPalette() {
             return (
               <div key={`${it.group}:${it.label}:${i}`}>
                 {header}
-                <button className={cn("cpr", i === safeSel && "on")} onMouseMove={() => i !== safeSel && setSel(i)} onClick={() => pick(i)}>
+                <button
+                  className={cn("cpr", i === safeSel && "on")}
+                  onMouseMove={() => i !== safeSel && setSel(i)}
+                  onClick={() => pick(i)}
+                >
                   {it.icon}
                   <span className="truncate">{it.label}</span>
                   {it.hint && <span className="hint-r mono truncate">{it.hint}</span>}

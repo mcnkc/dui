@@ -5,7 +5,9 @@ use crate::core::error::{AppError, AppResult};
 use std::path::Path;
 
 pub fn home() -> AppResult<String> {
-    dirs::home_dir().map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| AppError::NotFound("ana dizin".into()))
+    dirs::home_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .ok_or_else(|| AppError::NotFound("ana dizin".into()))
 }
 
 /// Filesystem roots (drive letters on Windows, `/` elsewhere).
@@ -47,11 +49,24 @@ pub fn list(path: &str) -> AppResult<Vec<FileEntry>> {
         #[cfg(unix)]
         let mode = {
             use std::os::unix::fs::PermissionsExt;
-            meta.as_ref().map(|m| m.permissions().mode() & 0o7777).unwrap_or(0)
+            meta.as_ref()
+                .map(|m| m.permissions().mode() & 0o7777)
+                .unwrap_or(0)
         };
         #[cfg(not(unix))]
-        let mode = if meta.as_ref().map(|m| m.permissions().readonly()).unwrap_or(false) { 0o444 } else { 0o644 };
-        let target_is_dir = kind == EntryKind::Symlink && std::fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false);
+        let mode = if meta
+            .as_ref()
+            .map(|m| m.permissions().readonly())
+            .unwrap_or(false)
+        {
+            0o444
+        } else {
+            0o644
+        };
+        let target_is_dir = kind == EntryKind::Symlink
+            && std::fs::metadata(e.path())
+                .map(|m| m.is_dir())
+                .unwrap_or(false);
         out.push(FileEntry {
             hidden: name.starts_with('.'),
             path: e.path().to_string_lossy().into_owned(),
@@ -70,11 +85,14 @@ pub fn list(path: &str) -> AppResult<Vec<FileEntry>> {
     out.sort_by(|a, b| {
         let ad = a.kind == EntryKind::Dir || a.target_is_dir;
         let bd = b.kind == EntryKind::Dir || b.target_is_dir;
-        bd.cmp(&ad).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        bd.cmp(&ad)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     Ok(out)
 }
 
 pub fn parent(path: &str) -> Option<String> {
-    Path::new(path).parent().map(|p| p.to_string_lossy().into_owned())
+    Path::new(path)
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
 }

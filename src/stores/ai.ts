@@ -38,7 +38,8 @@ export const useAi = create<AiState>((set, get) => ({
   error: null,
   attachment: null,
   draft: "",
-  setConversation: (conversationId, items) => set({ conversationId, items, error: null, running: false, thinking: false }),
+  setConversation: (conversationId, items) =>
+    set({ conversationId, items, error: null, running: false, thinking: false }),
   addUser: (text) => set((s) => ({ items: [...s.items, { kind: "user", text }], error: null })),
   setRunning: (running) => set({ running }),
   setAttachment: (attachment) => set({ attachment }),
@@ -57,7 +58,10 @@ export const useAi = create<AiState>((set, get) => ({
         set((s) => ({ items: [...s.items, { kind: "assistant", text: e.text }], thinking: false }));
         break;
       case "plan":
-        set((s) => ({ items: [...s.items, { kind: "plan", title: e.title, steps: e.steps }], thinking: false }));
+        set((s) => ({
+          items: [...s.items, { kind: "plan", title: e.title, steps: e.steps }],
+          thinking: false,
+        }));
         break;
       case "step":
         set((s) => ({ items: upsertStep(s.items, e.step), thinking: false }));

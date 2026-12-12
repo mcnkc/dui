@@ -14,8 +14,13 @@ use tokio::sync::mpsc;
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TermEvent {
     /// Base64-encoded raw bytes (keeps multi-byte UTF-8 sequences intact across chunks).
-    Data { data: String },
-    Exit { code: Option<u32>, reason: String },
+    Data {
+        data: String,
+    },
+    Exit {
+        code: Option<u32>,
+        reason: String,
+    },
 }
 
 enum TermInput {
@@ -36,13 +41,23 @@ pub struct TerminalManager {
 
 impl TerminalManager {
     pub fn new(conn: Arc<ConnectionManager>) -> Arc<Self> {
-        Arc::new(Self { conn, terms: Mutex::new(HashMap::new()) })
+        Arc::new(Self {
+            conn,
+            terms: Mutex::new(HashMap::new()),
+        })
     }
 
-    pub async fn open(self: &Arc<Self>, server_id: &str, cols: u32, rows: u32, on_event: Channel<TermEvent>) -> AppResult<String> {
+    pub async fn open(
+        self: &Arc<Self>,
+        server_id: &str,
+        cols: u32,
+        rows: u32,
+        on_event: Channel<TermEvent>,
+    ) -> AppResult<String> {
         let session = self.conn.get(server_id).await?;
         let ch = session.handle.channel_open_session().await?;
-        ch.request_pty(true, "xterm-256color", cols.max(10), rows.max(5), 0, 0, &[]).await?;
+        ch.request_pty(true, "xterm-256color", cols.max(10), rows.max(5), 0, 0, &[])
+            .await?;
         ch.set_env(false, "LANG", "C.UTF-8").await.ok();
         ch.request_shell(true).await?;
         let id = crate::models::new_id();
@@ -50,7 +65,13 @@ impl TerminalManager {
         self.terms
             .lock()
             .map_err(|_| AppError::Internal("kilit".into()))?
-            .insert(id.clone(), TermHandle { server_id: server_id.into(), tx });
+            .insert(
+                id.clone(),
+                TermHandle {
+                    server_id: server_id.into(),
+                    tx,
+                },
+            );
         let mgr = Arc::downgrade(self);
         let term_id = id.clone();
         let shutdown = session.shutdown.clone();
@@ -78,7 +99,10 @@ impl TerminalManager {
                     _ = shutdown.cancelled() => break "SSH bağlantısı kesildi".into(),
                 }
             };
-            let _ = on_event.send(TermEvent::Exit { code: exit_code, reason });
+            let _ = on_event.send(TermEvent::Exit {
+                code: exit_code,
+                reason,
+            });
             if let Some(m) = mgr.upgrade() {
                 if let Ok(mut t) = m.terms.lock() {
                     t.remove(&term_id);
@@ -98,11 +122,17 @@ impl TerminalManager {
     }
 
     pub async fn write(&self, id: &str, data: Vec<u8>) -> AppResult<()> {
-        self.sender(id)?.send(TermInput::Data(data)).await.map_err(|_| AppError::NotFound("terminal oturumu".into()))
+        self.sender(id)?
+            .send(TermInput::Data(data))
+            .await
+            .map_err(|_| AppError::NotFound("terminal oturumu".into()))
     }
 
     pub async fn resize(&self, id: &str, cols: u32, rows: u32) -> AppResult<()> {
-        self.sender(id)?.send(TermInput::Resize(cols, rows)).await.map_err(|_| AppError::NotFound("terminal oturumu".into()))
+        self.sender(id)?
+            .send(TermInput::Resize(cols, rows))
+            .await
+            .map_err(|_| AppError::NotFound("terminal oturumu".into()))
     }
 
     pub async fn close(&self, id: &str) -> AppResult<()> {
@@ -113,6 +143,9 @@ impl TerminalManager {
     }
 
     pub fn count_for(&self, server_id: &str) -> usize {
-        self.terms.lock().map(|t| t.values().filter(|h| h.server_id == server_id).count()).unwrap_or(0)
+        self.terms
+            .lock()
+            .map(|t| t.values().filter(|h| h.server_id == server_id).count())
+            .unwrap_or(0)
     }
 }

@@ -9,7 +9,7 @@ import { useUi, type PageId } from "@/stores/ui";
 import { CommandPalette } from "./CommandPalette";
 import { EventBridge } from "./EventBridge";
 import { TopBar } from "./TopBar";
-import { MetricsPoller } from "@/features/monitoring/MetricsPoller";
+import { HealthWatcher, MetricsPoller } from "@/features/monitoring/MetricsPoller";
 
 const pages: Record<PageId, React.LazyExoticComponent<() => ReactNode>> = {
   overview: lazy(() => import("@/features/dashboard/OverviewPage")),
@@ -28,19 +28,38 @@ const pages: Record<PageId, React.LazyExoticComponent<() => ReactNode>> = {
 /** Pages whose live sessions must survive navigation stay mounted once visited. */
 const KEEP_ALIVE: PageId[] = ["terminal", "editor"];
 /** Pages that manage their own padding / scrolling. */
-const FLUSH: PageId[] = ["files", "terminal", "editor", "processes", "network", "system", "deployments", "monitoring"];
+const FLUSH: PageId[] = [
+  "files",
+  "terminal",
+  "editor",
+  "processes",
+  "network",
+  "system",
+  "deployments",
+  "monitoring",
+];
 
 function PageHost() {
   const page = useUi((s) => s.page);
   const visited = useUi((s) => s.visited);
   const mounted = Array.from(new Set([page, ...visited.filter((p) => KEEP_ALIVE.includes(p))]));
   return (
-    <Suspense fallback={<div className="empty"><Spinner /></div>}>
+    <Suspense
+      fallback={
+        <div className="empty">
+          <Spinner />
+        </div>
+      }
+    >
       {mounted.map((id) => {
         const Page = pages[id];
         const active = id === page;
         return (
-          <div key={id} className={cn("view", FLUSH.includes(id) && "flush", !active && "hidden")} aria-hidden={!active}>
+          <div
+            key={id}
+            className={cn("view", FLUSH.includes(id) && "flush", !active && "hidden")}
+            aria-hidden={!active}
+          >
             <Page />
           </div>
         );
@@ -54,6 +73,7 @@ export function AppShell() {
     <div className="app">
       <EventBridge />
       <MetricsPoller />
+      <HealthWatcher />
       <Sidebar />
       <section className="main">
         <TopBar />

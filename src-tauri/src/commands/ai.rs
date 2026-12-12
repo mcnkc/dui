@@ -12,7 +12,9 @@ pub struct AiStatus {
 
 #[tauri::command]
 pub async fn ai_status() -> AppResult<AiStatus> {
-    Ok(AiStatus { configured: AiService::api_key().is_ok() })
+    Ok(AiStatus {
+        configured: AiService::api_key().is_ok(),
+    })
 }
 
 #[tauri::command]
@@ -26,7 +28,13 @@ pub async fn ai_test(state: State<'_>) -> AppResult<String> {
 }
 
 #[tauri::command]
-pub async fn ai_send(state: State<'_>, conversation_id: Option<String>, server_id: String, text: String, context: Option<String>) -> AppResult<String> {
+pub async fn ai_send(
+    state: State<'_>,
+    conversation_id: Option<String>,
+    server_id: String,
+    text: String,
+    context: Option<String>,
+) -> AppResult<String> {
     state.ai.send(conversation_id, server_id, text, context)
 }
 
@@ -47,7 +55,10 @@ pub async fn ai_conversations(state: State<'_>) -> AppResult<Vec<Conversation>> 
 }
 
 #[tauri::command]
-pub async fn ai_transcript(state: State<'_>, conversation_id: String) -> AppResult<Vec<TranscriptItem>> {
+pub async fn ai_transcript(
+    state: State<'_>,
+    conversation_id: String,
+) -> AppResult<Vec<TranscriptItem>> {
     state.ai.transcript(&conversation_id)
 }
 

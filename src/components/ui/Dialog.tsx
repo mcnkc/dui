@@ -14,12 +14,24 @@ interface DialogProps {
   className?: string;
 }
 
-export function Dialog({ open, onOpenChange, title, description, children, footer, width, className }: DialogProps) {
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  footer,
+  width,
+  className,
+}: DialogProps) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="dialog-overlay" />
-        <D.Content className={cn("dialog", className)} style={width ? { width: `min(${width}px, 92vw)` } : undefined}>
+        <D.Content
+          className={cn("dialog", className)}
+          style={width ? { width: `min(${width}px, 92vw)` } : undefined}
+        >
           <div className="mb-4 flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <D.Title asChild>
@@ -28,7 +40,9 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
               {description ? (
                 <D.Description className="sub mt-1 text-[12px]">{description}</D.Description>
               ) : (
-                <D.Description className="sr-only">{typeof title === "string" ? title : "İletişim kutusu"}</D.Description>
+                <D.Description className="sr-only">
+                  {typeof title === "string" ? title : "İletişim kutusu"}
+                </D.Description>
               )}
             </div>
             <D.Close className="ib" aria-label="Kapat">

@@ -19,7 +19,12 @@ pub fn insert(c: &Connection, a: NewActivity) -> AppResult<i64> {
     Ok(c.last_insert_rowid())
 }
 
-pub fn list(c: &Connection, server_id: Option<&str>, category: Option<&str>, limit: u32) -> AppResult<Vec<ActivityEntry>> {
+pub fn list(
+    c: &Connection,
+    server_id: Option<&str>,
+    category: Option<&str>,
+    limit: u32,
+) -> AppResult<Vec<ActivityEntry>> {
     let mut st = c.prepare(
         "SELECT id,ts,server_id,category,action,detail,status,actor FROM activity
          WHERE (?1 IS NULL OR server_id=?1) AND (?2 IS NULL OR category=?2)

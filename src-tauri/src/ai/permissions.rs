@@ -24,7 +24,11 @@ pub fn decide(mode: AiMode, risk: Risk) -> Decision {
         return Decision::Block;
     }
     if risk == Risk::Critical {
-        return if mode == AiMode::Manual { Decision::Manual } else { Decision::Confirm };
+        return if mode == AiMode::Manual {
+            Decision::Manual
+        } else {
+            Decision::Confirm
+        };
     }
     match mode {
         AiMode::Manual => Decision::Manual,

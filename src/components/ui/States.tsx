@@ -37,7 +37,15 @@ export function EmptyState({
   );
 }
 
-export function ErrorState({ error, onRetry, className }: { error: unknown; onRetry?: () => void; className?: string }) {
+export function ErrorState({
+  error,
+  onRetry,
+  className,
+}: {
+  error: unknown;
+  onRetry?: () => void;
+  className?: string;
+}) {
   return (
     <EmptyState
       className={className}
@@ -71,10 +79,24 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
   );
 }
 
-export function Meter({ value, warnAt = 75, errAt = 90 }: { value: number | null | undefined; warnAt?: number; errAt?: number }) {
+export function Meter({
+  value,
+  warnAt = 75,
+  errAt = 90,
+}: {
+  value: number | null | undefined;
+  warnAt?: number;
+  errAt?: number;
+}) {
   const v = Math.max(0, Math.min(100, value ?? 0));
   return (
-    <div className={cn("meter", v >= errAt ? "err" : v >= warnAt ? "warn" : "")} role="meter" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
+    <div
+      className={cn("meter", v >= errAt ? "err" : v >= warnAt ? "warn" : "")}
+      role="meter"
+      aria-valuenow={v}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
       <i style={{ width: `${v}%` }} />
     </div>
   );

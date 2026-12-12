@@ -13,20 +13,34 @@ export function ConnectGate({ children, feature }: { children: ReactNode; featur
   const openDialog = useServerDialog((s) => s.openNew);
 
   if (connected) return <>{children}</>;
-  if (isLoading) return <div className="empty"><Spinner /></div>;
+  if (isLoading)
+    return (
+      <div className="empty">
+        <Spinner />
+      </div>
+    );
   if (!servers.length || !server)
     return (
       <EmptyState
         icon={Server}
         title="Sunucu seçilmedi"
         body={`${feature} için önce bir sunucu ekleyin veya seçin.`}
-        action={<Button variant="primary" onClick={openDialog}>Sunucu ekle</Button>}
+        action={
+          <Button variant="primary" onClick={openDialog}>
+            Sunucu ekle
+          </Button>
+        }
       />
     );
   const state = status?.state;
   if (state === "connecting" || state === "reconnecting")
     return (
-      <EmptyState icon={PlugZap} title={state === "connecting" ? "Bağlanılıyor…" : "Yeniden bağlanılıyor…"} body={status?.message ?? `${server.name} sunucusuna bağlanılıyor.`} action={<Spinner />} />
+      <EmptyState
+        icon={PlugZap}
+        title={state === "connecting" ? "Bağlanılıyor…" : "Yeniden bağlanılıyor…"}
+        body={status?.message ?? `${server.name} sunucusuna bağlanılıyor.`}
+        action={<Spinner />}
+      />
     );
   return (
     <EmptyState

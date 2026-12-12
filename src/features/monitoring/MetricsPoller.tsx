@@ -5,6 +5,7 @@ import { inTauri } from "@/lib/ipc";
 import { settingsApi } from "@/services/general";
 import { monitoringApi } from "@/services/monitoring";
 import { useMetrics } from "@/stores/metrics";
+import { useHealthAlerts } from "./HealthAlerts";
 
 /** Samples real metrics for the connected active server. Never fabricates data. */
 export function MetricsPoller() {
@@ -37,4 +38,14 @@ export function useServerMetrics() {
   const { serverId } = useActiveServer();
   const history = useMetrics((s) => (serverId ? s.history[serverId] : undefined)) ?? [];
   return { history, latest: history[history.length - 1] };
+}
+
+const NO_DISKS: never[] = [];
+
+/** Background health watcher: toasts when a threshold is newly crossed, on any page. */
+export function HealthWatcher() {
+  const { serverId } = useActiveServer();
+  const { latest } = useServerMetrics();
+  useHealthAlerts(serverId, latest, NO_DISKS, true);
+  return null;
 }

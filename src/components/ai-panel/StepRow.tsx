@@ -26,10 +26,14 @@ export function StepRow({ step }: { step: StepView }) {
         <span className="n">{step.title}</span>
         {step.preview && <code>{step.preview.split("\n")[0]}</code>}
         {step.result && (step.status === "done" || step.status === "error") && (
-          <code className={cn("mt-1 max-h-24 overflow-auto", step.status === "error" && "!text-err")}>{step.result}</code>
+          <code className={cn("mt-1 max-h-24 overflow-auto", step.status === "error" && "!text-err")}>
+            {step.result}
+          </code>
         )}
         {step.status === "denied" && <code>Reddedildi · hiçbir şey değişmedi</code>}
-        {step.status === "blocked" && <code className="!text-err">DUI güvenlik nedeniyle engelledi: {step.reasons.join(", ")}</code>}
+        {step.status === "blocked" && (
+          <code className="!text-err">DUI güvenlik nedeniyle engelledi: {step.reasons.join(", ")}</code>
+        )}
       </div>
     </div>
   );
@@ -61,8 +65,8 @@ export function ApprovalCard({ step, serverName }: { step: StepView; serverName:
       </div>
       <p>
         {step.title}
-        {step.reasons.length > 0 && <span className="text-t3"> · {step.reasons.join(", ")}</span>}
-        {" "}· <b className="font-medium text-t1">{serverName}</b>
+        {step.reasons.length > 0 && <span className="text-t3"> · {step.reasons.join(", ")}</span>} ·{" "}
+        <b className="font-medium text-t1">{serverName}</b>
       </p>
       <div className="cmd mono">{step.tool === "execute_command" ? `$ ${step.preview}` : step.preview}</div>
       {critical && (
@@ -77,7 +81,12 @@ export function ApprovalCard({ step, serverName }: { step: StepView; serverName:
         <Button onClick={() => respond(false)} disabled={busy}>
           {manual ? "Atla" : "Reddet"}
         </Button>
-        <Button variant="primary" loading={busy} disabled={critical && typed.trim() !== serverName} onClick={() => respond(true)}>
+        <Button
+          variant="primary"
+          loading={busy}
+          disabled={critical && typed.trim() !== serverName}
+          onClick={() => respond(true)}
+        >
           {manual ? "Çalıştır" : "Onayla"}
         </Button>
       </div>

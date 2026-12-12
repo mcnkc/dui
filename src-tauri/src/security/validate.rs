@@ -7,15 +7,25 @@ pub fn host(h: &str) -> AppResult<()> {
     if h.is_empty() || h.len() > 253 {
         return Err(AppError::Validation("Geçersiz ana makine adı".into()));
     }
-    if !h.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]_".contains(c)) {
-        return Err(AppError::Validation("Ana makine adı geçersiz karakter içeriyor".into()));
+    if !h
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || ".-:[]_".contains(c))
+    {
+        return Err(AppError::Validation(
+            "Ana makine adı geçersiz karakter içeriyor".into(),
+        ));
     }
     Ok(())
 }
 
 pub fn username(u: &str) -> AppResult<()> {
     let u = u.trim();
-    if u.is_empty() || u.len() > 64 || !u.chars().all(|c| c.is_ascii_alphanumeric() || "._-$@".contains(c)) {
+    if u.is_empty()
+        || u.len() > 64
+        || !u
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-$@".contains(c))
+    {
         return Err(AppError::Validation("Geçersiz kullanıcı adı".into()));
     }
     Ok(())
@@ -27,7 +37,9 @@ pub fn remote_path(p: &str) -> AppResult<()> {
         return Err(AppError::Validation(format!("Uzak yol mutlak olmalı: {p}")));
     }
     if p.len() > 4096 || p.contains('\0') || p.contains('\n') || p.contains('\r') {
-        return Err(AppError::Validation("Uzak yol geçersiz karakter içeriyor".into()));
+        return Err(AppError::Validation(
+            "Uzak yol geçersiz karakter içeriyor".into(),
+        ));
     }
     Ok(())
 }
@@ -51,8 +63,28 @@ pub fn normalize_remote(p: &str) -> AppResult<String> {
 /// Paths whose deletion / recursive modification must never be performed.
 pub fn is_protected_path(p: &str) -> bool {
     const PROTECTED: &[&str] = &[
-        "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc", "/root", "/run",
-        "/sbin", "/srv", "/sys", "/usr", "/var", "/usr/bin", "/usr/lib", "/usr/local", "/var/lib", "/var/log",
+        "/",
+        "/bin",
+        "/boot",
+        "/dev",
+        "/etc",
+        "/home",
+        "/lib",
+        "/lib64",
+        "/opt",
+        "/proc",
+        "/root",
+        "/run",
+        "/sbin",
+        "/srv",
+        "/sys",
+        "/usr",
+        "/var",
+        "/usr/bin",
+        "/usr/lib",
+        "/usr/local",
+        "/var/lib",
+        "/var/log",
     ];
     let n = normalize_remote(p).unwrap_or_else(|_| p.to_string());
     PROTECTED.contains(&n.as_str())
@@ -61,8 +93,28 @@ pub fn is_protected_path(p: &str) -> bool {
 /// Paths whose modification can grant persistence or privilege (writes need High risk).
 pub fn is_sensitive_write(p: &str) -> bool {
     let n = normalize_remote(p).unwrap_or_else(|_| p.to_string());
-    const PREFIXES: &[&str] = &["/etc/", "/boot/", "/usr/", "/root/", "/var/spool/cron/", "/lib/", "/lib64/", "/bin/", "/sbin/", "/opt/"];
-    const NAMES: &[&str] = &[".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", "authorized_keys", "known_hosts", "sudoers"];
+    const PREFIXES: &[&str] = &[
+        "/etc/",
+        "/boot/",
+        "/usr/",
+        "/root/",
+        "/var/spool/cron/",
+        "/lib/",
+        "/lib64/",
+        "/bin/",
+        "/sbin/",
+        "/opt/",
+    ];
+    const NAMES: &[&str] = &[
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".zshrc",
+        ".zprofile",
+        "authorized_keys",
+        "known_hosts",
+        "sudoers",
+    ];
     PREFIXES.iter().any(|x| n.starts_with(x))
         || n.contains("/.ssh/")
         || n.contains("/systemd/")
@@ -72,7 +124,9 @@ pub fn is_sensitive_write(p: &str) -> bool {
 
 /// Files likely to contain secrets; reading them (and sending to an AI provider) needs approval.
 pub fn is_sensitive_read(p: &str) -> bool {
-    let n = normalize_remote(p).unwrap_or_else(|_| p.to_string()).to_lowercase();
+    let n = normalize_remote(p)
+        .unwrap_or_else(|_| p.to_string())
+        .to_lowercase();
     let name = n.rsplit('/').next().unwrap_or("");
     n.contains("/.ssh/")
         || n.starts_with("/etc/shadow")
@@ -91,16 +145,26 @@ pub fn is_sensitive_read(p: &str) -> bool {
         || name.starts_with("id_ecdsa")
         || name.contains("credential")
         || name.contains("secret")
-        || matches!(name, ".netrc" | ".pgpass" | ".npmrc" | ".git-credentials" | ".my.cnf" | "wp-config.php")
+        || matches!(
+            name,
+            ".netrc" | ".pgpass" | ".npmrc" | ".git-credentials" | ".my.cnf" | "wp-config.php"
+        )
 }
 
 /// Simple identifier for services, PM2 apps, users etc.
 pub fn identifier(kind: &str, s: &str) -> AppResult<()> {
-    if s.is_empty() || s.len() > 128 || !s.chars().all(|c| c.is_ascii_alphanumeric() || "._-@:".contains(c)) {
+    if s.is_empty()
+        || s.len() > 128
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-@:".contains(c))
+    {
         return Err(AppError::Validation(format!("Geçersiz {kind}: {s}")));
     }
     if s.starts_with('-') {
-        return Err(AppError::Validation(format!("Geçersiz {kind}: '-' ile başlayamaz")));
+        return Err(AppError::Validation(format!(
+            "Geçersiz {kind}: '-' ile başlayamaz"
+        )));
     }
     Ok(())
 }
@@ -118,7 +182,10 @@ mod tests {
 
     #[test]
     fn normalizes() {
-        assert_eq!(normalize_remote("/var//www/./a/../b").unwrap(), "/var/www/b");
+        assert_eq!(
+            normalize_remote("/var//www/./a/../b").unwrap(),
+            "/var/www/b"
+        );
         assert_eq!(normalize_remote("/../..").unwrap(), "/");
         assert!(normalize_remote("relative").is_err());
         assert!(remote_path("/a\nb").is_err());

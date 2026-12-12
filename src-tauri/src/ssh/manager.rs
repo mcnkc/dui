@@ -72,16 +72,33 @@ impl ConnectionManager {
         }
     }
 
-    fn set_status(&self, server_id: &str, state: ConnState, latency_ms: Option<u64>, message: Option<String>) {
-        let st = ConnStatus { server_id: server_id.to_string(), state, latency_ms, message };
+    fn set_status(
+        &self,
+        server_id: &str,
+        state: ConnState,
+        latency_ms: Option<u64>,
+        message: Option<String>,
+    ) {
+        let st = ConnStatus {
+            server_id: server_id.to_string(),
+            state,
+            latency_ms,
+            message,
+        };
         if let Ok(mut m) = self.statuses.lock() {
             m.insert(server_id.to_string(), st.clone());
         }
-        self.emitter.emit(CONNECTION_STATUS, serde_json::to_value(st).unwrap_or_default());
+        self.emitter.emit(
+            CONNECTION_STATUS,
+            serde_json::to_value(st).unwrap_or_default(),
+        );
     }
 
     pub fn statuses(&self) -> Vec<ConnStatus> {
-        self.statuses.lock().map(|m| m.values().cloned().collect()).unwrap_or_default()
+        self.statuses
+            .lock()
+            .map(|m| m.values().cloned().collect())
+            .unwrap_or_default()
     }
 
     /// Get a live session, or `NotConnected`.
@@ -98,7 +115,11 @@ impl ConnectionManager {
     }
 
     /// Establish a transport + authenticate. Shared by `connect` and `test`.
-    async fn open(profile: &ServerProfile, secret: Option<&str>, db: &Db) -> AppResult<(russh::client::Handle<ClientHandler>, ForwardTable)> {
+    async fn open(
+        profile: &ServerProfile,
+        secret: Option<&str>,
+        db: &Db,
+    ) -> AppResult<(russh::client::Handle<ClientHandler>, ForwardTable)> {
         let known = db.with(|c| hosts::for_host(c, &profile.host, profile.port))?;
         let outcome = Arc::new(StdMutex::new(None));
         let forwards: ForwardTable = Arc::new(StdMutex::new(HashMap::new()));
@@ -117,7 +138,11 @@ impl ConnectionManager {
             ..Default::default()
         });
         let addr = (profile.host.as_str(), profile.port);
-        let connect = tokio::time::timeout(CONNECT_TIMEOUT, russh::client::connect(config, addr, handler)).await;
+        let connect = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            russh::client::connect(config, addr, handler),
+        )
+        .await;
         let host_key_err = || -> Option<AppError> {
             match outcome.lock().ok()?.clone()? {
                 HostKeyOutcome::Unknown(i) => Some(AppError::HostKeyUnknown(Box::new(i))),
@@ -127,20 +152,32 @@ impl ConnectionManager {
         };
         let mut handle = match connect {
             Err(_) => return Err(AppError::Timeout),
-            Ok(Err(e)) => return Err(host_key_err().unwrap_or_else(|| AppError::Ssh(e.to_string()))),
+            Ok(Err(e)) => {
+                return Err(host_key_err().unwrap_or_else(|| AppError::Ssh(e.to_string())))
+            }
             Ok(Ok(h)) => h,
         };
         if let Some(e) = host_key_err() {
             return Err(e);
         }
-        tokio::time::timeout(CONNECT_TIMEOUT, auth::authenticate(&mut handle, profile, secret)).await??;
+        tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            auth::authenticate(&mut handle, profile, secret),
+        )
+        .await??;
         Ok((handle, forwards))
     }
 
     /// Test credentials without registering a session. Returns latency in ms.
     pub async fn test(&self, profile: &ServerProfile, secret: Option<&str>) -> AppResult<u64> {
         let (handle, forwards) = Self::open(profile, secret, &self.db).await?;
-        let s = ServerSession::new(profile.id.clone(), profile.username.clone(), handle, forwards, None);
+        let s = ServerSession::new(
+            profile.id.clone(),
+            profile.username.clone(),
+            handle,
+            forwards,
+            None,
+        );
         let ms = s.ping().await?;
         s.close().await;
         Ok(ms)
@@ -148,7 +185,12 @@ impl ConnectionManager {
 
     pub async fn connect(self: &Arc<Self>, server_id: &str) -> AppResult<ConnStatus> {
         if let Ok(s) = self.get(server_id).await {
-            return Ok(ConnStatus { server_id: server_id.into(), state: ConnState::Connected, latency_ms: Some(s.latency_ms()), message: None });
+            return Ok(ConnStatus {
+                server_id: server_id.into(),
+                state: ConnState::Connected,
+                latency_ms: Some(s.latency_ms()),
+                message: None,
+            });
         }
         {
             let mut c = self.connecting.lock().await;
@@ -166,14 +208,18 @@ impl ConnectionManager {
             Ok(st) => Ok(st),
             Err(e) => {
                 self.set_status(server_id, ConnState::Error, None, Some(e.to_string()));
-                audit::record(&self.db, &self.emitter, Audit {
-                    server_id: Some(server_id),
-                    category: "connection",
-                    action: "Bağlantı başarısız",
-                    detail: Some(&e.to_string()),
-                    status: "error",
-                    actor: "user",
-                });
+                audit::record(
+                    &self.db,
+                    &self.emitter,
+                    Audit {
+                        server_id: Some(server_id),
+                        category: "connection",
+                        action: "Bağlantı başarısız",
+                        detail: Some(&e.to_string()),
+                        status: "error",
+                        actor: "user",
+                    },
+                );
                 Err(e)
             }
         }
@@ -183,29 +229,56 @@ impl ConnectionManager {
         let profile = self.db.with(|c| servers::get(c, server_id))?;
         let secret = secrets::get(&secrets::server_account(server_id))?;
         let (handle, forwards) = Self::open(&profile, secret.as_deref(), &self.db).await?;
-        let sudo_pw = if profile.auth_type == AuthType::Password { secret.clone() } else { None };
-        let session = Arc::new(ServerSession::new(server_id.to_string(), profile.username.clone(), handle, forwards, sudo_pw));
+        let sudo_pw = if profile.auth_type == AuthType::Password {
+            secret.clone()
+        } else {
+            None
+        };
+        let session = Arc::new(ServerSession::new(
+            server_id.to_string(),
+            profile.username.clone(),
+            handle,
+            forwards,
+            sudo_pw,
+        ));
         let latency = session.ping().await.ok();
-        if let Some(old) = self.sessions.write().await.insert(server_id.to_string(), session.clone()) {
+        if let Some(old) = self
+            .sessions
+            .write()
+            .await
+            .insert(server_id.to_string(), session.clone())
+        {
             old.close().await;
         }
         let _ = self.db.with(|c| servers::touch_connected(c, server_id));
         self.set_status(server_id, ConnState::Connected, latency, None);
-        audit::record(&self.db, &self.emitter, Audit {
-            server_id: Some(server_id),
-            category: "connection",
-            action: "Bağlandı",
-            detail: Some(&format!("{}@{}:{}", profile.username, profile.host, profile.port)),
-            status: "ok",
-            actor: "user",
-        });
+        audit::record(
+            &self.db,
+            &self.emitter,
+            Audit {
+                server_id: Some(server_id),
+                category: "connection",
+                action: "Bağlandı",
+                detail: Some(&format!(
+                    "{}@{}:{}",
+                    profile.username, profile.host, profile.port
+                )),
+                status: "ok",
+                actor: "user",
+            },
+        );
         self.spawn_watchdog(server_id.to_string(), session);
         if let Ok(hooks) = self.on_connected.lock() {
             for h in hooks.iter() {
                 h(server_id.to_string());
             }
         }
-        Ok(ConnStatus { server_id: server_id.into(), state: ConnState::Connected, latency_ms: latency, message: None })
+        Ok(ConnStatus {
+            server_id: server_id.into(),
+            state: ConnState::Connected,
+            latency_ms: latency,
+            message: None,
+        })
     }
 
     fn spawn_watchdog(self: &Arc<Self>, server_id: String, session: Arc<ServerSession>) {
@@ -222,7 +295,9 @@ impl ConnectionManager {
                 if !session.is_closed() {
                     if tick % PING_EVERY == 0 {
                         match session.ping().await {
-                            Ok(ms) => mgr.set_status(&server_id, ConnState::Connected, Some(ms), None),
+                            Ok(ms) => {
+                                mgr.set_status(&server_id, ConnState::Connected, Some(ms), None)
+                            }
                             Err(e) => log::warn!("ping başarısız {server_id}: {e}"),
                         }
                     }
@@ -231,10 +306,23 @@ impl ConnectionManager {
                 // Connection dropped unexpectedly.
                 session.shutdown.cancel();
                 mgr.sessions.write().await.remove(&server_id);
-                let manual = mgr.manual_disconnect.lock().map(|m| m.contains(&server_id)).unwrap_or(false);
-                let auto = mgr.db.with(|c| servers::get(c, &server_id)).map(|p| p.auto_reconnect).unwrap_or(false);
+                let manual = mgr
+                    .manual_disconnect
+                    .lock()
+                    .map(|m| m.contains(&server_id))
+                    .unwrap_or(false);
+                let auto = mgr
+                    .db
+                    .with(|c| servers::get(c, &server_id))
+                    .map(|p| p.auto_reconnect)
+                    .unwrap_or(false);
                 if manual || !auto {
-                    mgr.set_status(&server_id, ConnState::Disconnected, None, Some("Bağlantı kesildi".into()));
+                    mgr.set_status(
+                        &server_id,
+                        ConnState::Disconnected,
+                        None,
+                        Some("Bağlantı kesildi".into()),
+                    );
                     return;
                 }
                 mgr.reconnect_loop(server_id.clone()).await;
@@ -245,23 +333,44 @@ impl ConnectionManager {
 
     async fn reconnect_loop(self: &Arc<Self>, server_id: String) {
         for attempt in 1..=MAX_RECONNECT_ATTEMPTS {
-            if self.manual_disconnect.lock().map(|m| m.contains(&server_id)).unwrap_or(false) {
+            if self
+                .manual_disconnect
+                .lock()
+                .map(|m| m.contains(&server_id))
+                .unwrap_or(false)
+            {
                 return;
             }
-            self.set_status(&server_id, ConnState::Reconnecting, None, Some(format!("Yeniden bağlanılıyor ({attempt}/{MAX_RECONNECT_ATTEMPTS})")));
+            self.set_status(
+                &server_id,
+                ConnState::Reconnecting,
+                None,
+                Some(format!(
+                    "Yeniden bağlanılıyor ({attempt}/{MAX_RECONNECT_ATTEMPTS})"
+                )),
+            );
             let delay = Duration::from_secs((2u64.pow(attempt)).min(30));
             tokio::time::sleep(delay).await;
             match self.connect_inner(&server_id).await {
                 Ok(_) => return,
                 // Host key problems must never be retried automatically.
-                Err(e @ (AppError::HostKeyMismatch(_) | AppError::HostKeyUnknown(_) | AppError::AuthFailed(_))) => {
+                Err(
+                    e @ (AppError::HostKeyMismatch(_)
+                    | AppError::HostKeyUnknown(_)
+                    | AppError::AuthFailed(_)),
+                ) => {
                     self.set_status(&server_id, ConnState::Error, None, Some(e.to_string()));
                     return;
                 }
                 Err(e) => log::warn!("yeniden bağlanma denemesi {attempt} başarısız: {e}"),
             }
         }
-        self.set_status(&server_id, ConnState::Disconnected, None, Some("Yeniden bağlanılamadı".into()));
+        self.set_status(
+            &server_id,
+            ConnState::Disconnected,
+            None,
+            Some("Yeniden bağlanılamadı".into()),
+        );
     }
 
     pub async fn disconnect(&self, server_id: &str) -> AppResult<()> {
@@ -270,14 +379,18 @@ impl ConnectionManager {
         }
         if let Some(s) = self.sessions.write().await.remove(server_id) {
             s.close().await;
-            audit::record(&self.db, &self.emitter, Audit {
-                server_id: Some(server_id),
-                category: "connection",
-                action: "Bağlantı kapatıldı",
-                detail: None,
-                status: "ok",
-                actor: "user",
-            });
+            audit::record(
+                &self.db,
+                &self.emitter,
+                Audit {
+                    server_id: Some(server_id),
+                    category: "connection",
+                    action: "Bağlantı kapatıldı",
+                    detail: None,
+                    status: "ok",
+                    actor: "user",
+                },
+            );
         }
         self.set_status(server_id, ConnState::Disconnected, None, None);
         Ok(())

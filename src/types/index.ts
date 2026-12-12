@@ -216,7 +216,8 @@ export interface TransferRecord {
 }
 
 // ---------- terminal ----------
-export type TermEvent = { type: "data"; data: string } | { type: "exit"; code: number | null; reason: string };
+export type TermEvent =
+  { type: "data"; data: string } | { type: "exit"; code: number | null; reason: string };
 
 // ---------- pm2 ----------
 export interface Pm2App {

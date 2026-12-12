@@ -16,7 +16,10 @@ use tokio_util::sync::CancellationToken;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LogSource {
     /// systemd journal, optionally filtered by unit.
-    Journal { unit: Option<String>, priority: Option<u8> },
+    Journal {
+        unit: Option<String>,
+        priority: Option<u8>,
+    },
     /// Authentication log (journal `sshd`/`sudo` or /var/log/auth.log).
     Auth,
     /// Syslog file.
@@ -73,14 +76,21 @@ fn build(src: &LogSource, lines: u32, follow: bool) -> AppResult<String> {
 }
 
 /// One-shot log query with optional server-side grep filter.
-pub async fn query(s: &ServerSession, src: &LogSource, lines: u32, grep: Option<&str>) -> AppResult<String> {
+pub async fn query(
+    s: &ServerSession,
+    src: &LogSource,
+    lines: u32,
+    grep: Option<&str>,
+) -> AppResult<String> {
     let mut c = build(src, lines, false)?;
     if let Some(g) = grep.filter(|g| !g.is_empty()) {
         c = format!("{{ {c}; }} | grep -i -e {}", quote(g));
     }
     let script = format!("sh -c {}", quote(&c));
     let out = s.exec(&script, ExecOptions::timeout(60)).await?;
-    let needs_root = out.stdout.contains("Permission denied") || out.stdout.contains("insufficient permissions") || out.stdout.contains("No journal files were opened");
+    let needs_root = out.stdout.contains("Permission denied")
+        || out.stdout.contains("insufficient permissions")
+        || out.stdout.contains("No journal files were opened");
     if needs_root {
         if let Ok(o) = s.exec_privileged(&c, ExecOptions::timeout(60)).await {
             if o.ok() {
@@ -106,17 +116,29 @@ pub struct LogStreams {
 
 impl LogStreams {
     pub fn new(conn: Arc<ConnectionManager>) -> Arc<Self> {
-        Arc::new(Self { conn, streams: Mutex::new(HashMap::new()) })
+        Arc::new(Self {
+            conn,
+            streams: Mutex::new(HashMap::new()),
+        })
     }
 
-    pub async fn start(self: &Arc<Self>, server_id: &str, src: &LogSource, lines: u32, on_event: Channel<StreamEvent>) -> AppResult<String> {
+    pub async fn start(
+        self: &Arc<Self>,
+        server_id: &str,
+        src: &LogSource,
+        lines: u32,
+        on_event: Channel<StreamEvent>,
+    ) -> AppResult<String> {
         let session = self.conn.get(server_id).await?;
         let c = build(src, lines, true)?;
         let mut ch = session.handle.channel_open_session().await?;
         ch.exec(true, format!("sh -c {}", quote(&c))).await?;
         let id = crate::models::new_id();
         let token = CancellationToken::new();
-        self.streams.lock().map_err(|_| AppError::Internal("kilit".into()))?.insert(id.clone(), token.clone());
+        self.streams
+            .lock()
+            .map_err(|_| AppError::Internal("kilit".into()))?
+            .insert(id.clone(), token.clone());
         let this = Arc::downgrade(self);
         let sid = id.clone();
         let shutdown = session.shutdown.clone();
@@ -165,11 +187,44 @@ mod tests {
 
     #[test]
     fn builds_safe_commands() {
-        let c = build(&LogSource::Journal { unit: Some("nginx.service".into()), priority: Some(3) }, 100, true).unwrap();
-        assert_eq!(c, "journalctl --no-pager -o short-iso -u nginx.service -p 3 -n 100 -f 2>&1");
-        assert!(build(&LogSource::Journal { unit: Some("x;rm".into()), priority: None }, 10, false).is_err());
-        let f = build(&LogSource::File { path: "/var/log/my app.log".into() }, 10, false).unwrap();
+        let c = build(
+            &LogSource::Journal {
+                unit: Some("nginx.service".into()),
+                priority: Some(3),
+            },
+            100,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            "journalctl --no-pager -o short-iso -u nginx.service -p 3 -n 100 -f 2>&1"
+        );
+        assert!(build(
+            &LogSource::Journal {
+                unit: Some("x;rm".into()),
+                priority: None
+            },
+            10,
+            false
+        )
+        .is_err());
+        let f = build(
+            &LogSource::File {
+                path: "/var/log/my app.log".into(),
+            },
+            10,
+            false,
+        )
+        .unwrap();
         assert!(f.contains("'/var/log/my app.log'"));
-        assert!(build(&LogSource::File { path: "relative".into() }, 10, false).is_err());
+        assert!(build(
+            &LogSource::File {
+                path: "relative".into()
+            },
+            10,
+            false
+        )
+        .is_err());
     }
 }

@@ -4,6 +4,7 @@ import { open as openFile } from "@tauri-apps/plugin-dialog";
 import { CheckCircle2, FileKey, FolderInput, Trash2 } from "lucide-react";
 import { Button, Dialog, FormRow, Input, Select, Switch } from "@/components/ui";
 import { AppError, errorMessage } from "@/lib/ipc";
+import { settingsApi } from "@/services/general";
 import { serversApi } from "@/services/servers";
 import { useServers } from "@/stores/servers";
 import { confirm } from "@/stores/confirm";
@@ -64,7 +65,15 @@ export async function testServer(input: ServerInput, existingId?: string): Promi
   throw new Error("Bağlantı testi tamamlanamadı");
 }
 
-export function ServerFields({ value, onChange, editing }: { value: ServerInput; onChange: (v: ServerInput) => void; editing?: ServerProfile | null }) {
+export function ServerFields({
+  value,
+  onChange,
+  editing,
+}: {
+  value: ServerInput;
+  onChange: (v: ServerInput) => void;
+  editing?: ServerProfile | null;
+}) {
   const set = <K extends keyof ServerInput>(k: K, v: ServerInput[K]) => onChange({ ...value, [k]: v });
   const pickKey = async () => {
     const f = await openFile({ multiple: false, directory: false, title: "Özel anahtar dosyası seçin" });
@@ -74,10 +83,18 @@ export function ServerFields({ value, onChange, editing }: { value: ServerInput;
     <>
       <div className="grid grid-cols-[1fr_120px] gap-3">
         <FormRow label="Ad">
-          <Input autoFocus value={value.name} placeholder="prod-web-01" onChange={(e) => set("name", e.target.value)} />
+          <Input
+            autoFocus
+            value={value.name}
+            placeholder="prod-web-01"
+            onChange={(e) => set("name", e.target.value)}
+          />
         </FormRow>
         <FormRow label="Ortam">
-          <Select value={value.environment ?? ""} onChange={(e) => set("environment", e.target.value || null)}>
+          <Select
+            value={value.environment ?? ""}
+            onChange={(e) => set("environment", e.target.value || null)}
+          >
             <option value="">—</option>
             <option value="production">Üretim</option>
             <option value="staging">Hazırlık</option>
@@ -87,10 +104,22 @@ export function ServerFields({ value, onChange, editing }: { value: ServerInput;
       </div>
       <div className="grid grid-cols-[1fr_90px] gap-3">
         <FormRow label="Ana makine">
-          <Input className="mono" value={value.host} placeholder="203.0.113.10" onChange={(e) => set("host", e.target.value)} />
+          <Input
+            className="mono"
+            value={value.host}
+            placeholder="203.0.113.10"
+            onChange={(e) => set("host", e.target.value)}
+          />
         </FormRow>
         <FormRow label="Port">
-          <Input className="mono" type="number" min={1} max={65535} value={value.port} onChange={(e) => set("port", Number(e.target.value) || 22)} />
+          <Input
+            className="mono"
+            type="number"
+            min={1}
+            max={65535}
+            value={value.port}
+            onChange={(e) => set("port", Number(e.target.value) || 22)}
+          />
         </FormRow>
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -108,7 +137,11 @@ export function ServerFields({ value, onChange, editing }: { value: ServerInput;
       {value.authType === "key" && (
         <FormRow label="Özel anahtar dosyası">
           <div className="flex gap-2">
-            <Input className="mono" value={value.keyPath ?? ""} onChange={(e) => set("keyPath", e.target.value)} />
+            <Input
+              className="mono"
+              value={value.keyPath ?? ""}
+              onChange={(e) => set("keyPath", e.target.value)}
+            />
             <Button icon={<FileKey />} onClick={pickKey}>
               Seç
             </Button>
@@ -118,7 +151,11 @@ export function ServerFields({ value, onChange, editing }: { value: ServerInput;
       {value.authType !== "agent" && (
         <FormRow
           label={value.authType === "password" ? "Parola" : "Anahtar parolası (varsa)"}
-          hint={editing?.hasSecret && value.secret === undefined ? "kayıtlı · değiştirmek için yazın" : "işletim sistemi kimlik deposunda saklanır"}
+          hint={
+            editing?.hasSecret && value.secret === undefined
+              ? "kayıtlı · değiştirmek için yazın"
+              : "işletim sistemi kimlik deposunda saklanır"
+          }
         >
           <Input
             type="password"
@@ -130,7 +167,11 @@ export function ServerFields({ value, onChange, editing }: { value: ServerInput;
       )}
       <div className="grid grid-cols-2 gap-3">
         <FormRow label="Grup">
-          <Input value={value.groupName ?? ""} placeholder="Web" onChange={(e) => set("groupName", e.target.value || null)} />
+          <Input
+            value={value.groupName ?? ""}
+            placeholder="Web"
+            onChange={(e) => set("groupName", e.target.value || null)}
+          />
         </FormRow>
         <FormRow label="DUI AI izin kipi">
           <Select value={value.aiMode ?? "ask"} onChange={(e) => set("aiMode", e.target.value as AiMode)}>
@@ -145,7 +186,11 @@ export function ServerFields({ value, onChange, editing }: { value: ServerInput;
           <div>Otomatik yeniden bağlan</div>
           <div className="text-[12px] text-t3">Bağlantı koparsa artan aralıklarla yeniden dener</div>
         </div>
-        <Switch label="Otomatik yeniden bağlan" checked={value.autoReconnect ?? true} onCheckedChange={(v) => set("autoReconnect", v)} />
+        <Switch
+          label="Otomatik yeniden bağlan"
+          checked={value.autoReconnect ?? true}
+          onCheckedChange={(v) => set("autoReconnect", v)}
+        />
       </div>
     </>
   );
@@ -164,6 +209,16 @@ export function ServerFormDialog() {
   useEffect(() => {
     if (open) {
       setForm(editing ? fromProfile(editing) : EMPTY_SERVER);
+      if (!editing) {
+        settingsApi
+          .all()
+          .then((st) => {
+            const mode = st["ai.defaultMode"];
+            if (mode === "ask" || mode === "smart" || mode === "manual")
+              setForm((f) => ({ ...f, aiMode: mode }));
+          })
+          .catch(() => undefined);
+      }
       setTested(null);
       setImports(null);
     }
@@ -242,10 +297,19 @@ export function ServerFormDialog() {
               SSH config'den al
             </Button>
           )}
-          <Button onClick={test} loading={testing} icon={tested != null ? <CheckCircle2 className="text-ok" /> : undefined}>
+          <Button
+            onClick={test}
+            loading={testing}
+            icon={tested != null ? <CheckCircle2 className="text-ok" /> : undefined}
+          >
             {tested != null ? `${tested} ms` : "Bağlantıyı test et"}
           </Button>
-          <Button variant="primary" onClick={save} loading={saving} disabled={!form.name || !form.host || !form.username}>
+          <Button
+            variant="primary"
+            onClick={save}
+            loading={saving}
+            disabled={!form.name || !form.host || !form.username}
+          >
             Kaydet
           </Button>
         </>
@@ -253,7 +317,9 @@ export function ServerFormDialog() {
     >
       {imports && (
         <div className="card mb-4 !p-2">
-          {imports.length === 0 && <div className="p-2 text-t3">~/.ssh/config içinde ana makine bulunamadı.</div>}
+          {imports.length === 0 && (
+            <div className="p-2 text-t3">~/.ssh/config içinde ana makine bulunamadı.</div>
+          )}
           {imports.map((h) => (
             <button
               key={h.alias}
@@ -280,7 +346,14 @@ export function ServerFormDialog() {
           ))}
         </div>
       )}
-      <ServerFields value={form} onChange={(v) => { setForm(v); setTested(null); }} editing={editing} />
+      <ServerFields
+        value={form}
+        onChange={(v) => {
+          setForm(v);
+          setTested(null);
+        }}
+        editing={editing}
+      />
     </Dialog>
   );
 }

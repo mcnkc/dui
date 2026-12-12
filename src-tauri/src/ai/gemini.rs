@@ -18,32 +18,58 @@ pub struct Gemini {
 
 impl Gemini {
     pub fn new(api_key: String, model: String) -> Self {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(120)).build().unwrap_or_default();
-        Self { client, api_key, model }
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(120))
+            .build()
+            .unwrap_or_default();
+        Self {
+            client,
+            api_key,
+            model,
+        }
     }
 
     /// Validate the key and pick the first model it can access.
     pub async fn resolve_model(api_key: &str) -> AppResult<String> {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .unwrap_or_default();
         let mut last = String::new();
         for m in MODEL_CANDIDATES {
-            let res = client.get(format!("{BASE}/models/{m}")).header("x-goog-api-key", api_key).send().await?;
+            let res = client
+                .get(format!("{BASE}/models/{m}"))
+                .header("x-goog-api-key", api_key)
+                .send()
+                .await?;
             let status = res.status();
             if status.is_success() {
                 return Ok((*m).to_string());
             }
             let body: Value = res.json().await.unwrap_or(Value::Null);
-            last = body["error"]["message"].as_str().unwrap_or(status.as_str()).to_string();
+            last = body["error"]["message"]
+                .as_str()
+                .unwrap_or(status.as_str())
+                .to_string();
             if status.as_u16() == 400 || status.as_u16() == 401 || status.as_u16() == 403 {
-                return Err(AppError::Ai(format!("API anahtarı geçersiz veya yetkisiz: {last}")));
+                return Err(AppError::Ai(format!(
+                    "API anahtarı geçersiz veya yetkisiz: {last}"
+                )));
             }
         }
-        Err(AppError::Ai(format!("kullanılabilir Gemini modeli bulunamadı: {last}")))
+        Err(AppError::Ai(format!(
+            "kullanılabilir Gemini modeli bulunamadı: {last}"
+        )))
     }
 }
 
 impl AiProvider for Gemini {
-    async fn generate(&self, system: &str, contents: &[Value], tools: &[ToolDeclaration]) -> AppResult<ModelTurn> {
+    async fn generate(
+        &self,
+        system: &str,
+        contents: &[Value],
+        tools: &[ToolDeclaration],
+    ) -> AppResult<ModelTurn> {
         let body = json!({
             "systemInstruction": { "parts": [{ "text": system }] },
             "contents": contents,
@@ -55,14 +81,19 @@ impl AiProvider for Gemini {
         let mut attempt = 0;
         loop {
             attempt += 1;
-            let res = self.client.post(&url).header("x-goog-api-key", &self.api_key).json(&body).send().await?;
+            let res = self
+                .client
+                .post(&url)
+                .header("x-goog-api-key", &self.api_key)
+                .json(&body)
+                .send()
+                .await?;
             let status = res.status();
             let v: Value = res.json().await.unwrap_or(Value::Null);
-            if (status.as_u16() == 429 || status.as_u16() >= 500)
-                && attempt < 3 {
-                    tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
-                    continue;
-                }
+            if (status.as_u16() == 429 || status.as_u16() >= 500) && attempt < 3 {
+                tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
+                continue;
+            }
             if !status.is_success() {
                 let msg = v["error"]["message"].as_str().unwrap_or("bilinmeyen hata");
                 return Err(AppError::Ai(format!("Gemini {}: {msg}", status.as_u16())));
@@ -70,7 +101,10 @@ impl AiProvider for Gemini {
             let cand = &v["candidates"][0];
             let content = cand["content"].clone();
             if content.is_null() {
-                let reason = cand["finishReason"].as_str().or(v["promptFeedback"]["blockReason"].as_str()).unwrap_or("boş yanıt");
+                let reason = cand["finishReason"]
+                    .as_str()
+                    .or(v["promptFeedback"]["blockReason"].as_str())
+                    .unwrap_or("boş yanıt");
                 return Err(AppError::Ai(format!("model yanıt üretmedi ({reason})")));
             }
             let mut content = content;
@@ -78,7 +112,11 @@ impl AiProvider for Gemini {
                 content["role"] = json!("model");
             }
             let (text, calls) = parse_content(&content);
-            return Ok(ModelTurn { content, text, calls });
+            return Ok(ModelTurn {
+                content,
+                text,
+                calls,
+            });
         }
     }
 }

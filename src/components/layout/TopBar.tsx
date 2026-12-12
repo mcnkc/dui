@@ -20,7 +20,13 @@ export function TopBar() {
         <Search />
         Ara<span>{modKey === "⌘" ? "⌘K" : "Ctrl K"}</span>
       </button>
-      <button className={aiOpen ? "ib on" : "ib"} aria-label="DUI AI’yı aç/kapat" title="DUI AI" aria-pressed={aiOpen} onClick={toggleAi}>
+      <button
+        className={aiOpen ? "ib on" : "ib"}
+        aria-label="DUI AI’yı aç/kapat"
+        title="DUI AI"
+        aria-pressed={aiOpen}
+        onClick={toggleAi}
+      >
         <Sparkles />
       </button>
     </header>

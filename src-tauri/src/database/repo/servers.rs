@@ -1,5 +1,5 @@
 use crate::core::error::{AppError, AppResult};
-use crate::models::{now, new_id, AiMode, AuthType, ServerInput, ServerProfile};
+use crate::models::{new_id, now, AiMode, AuthType, ServerInput, ServerProfile};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 const COLS: &str = "id,name,host,port,username,auth_type,key_path,group_name,tags,favorite,environment,ai_mode,auto_reconnect,created_at,updated_at,last_connected_at";
@@ -28,15 +28,21 @@ fn map(r: &Row) -> rusqlite::Result<ServerProfile> {
 }
 
 pub fn list(c: &Connection) -> AppResult<Vec<ServerProfile>> {
-    let mut st = c.prepare(&format!("SELECT {COLS} FROM servers ORDER BY favorite DESC, group_name, name COLLATE NOCASE"))?;
+    let mut st = c.prepare(&format!(
+        "SELECT {COLS} FROM servers ORDER BY favorite DESC, group_name, name COLLATE NOCASE"
+    ))?;
     let rows = st.query_map([], map)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 pub fn get(c: &Connection, id: &str) -> AppResult<ServerProfile> {
-    c.query_row(&format!("SELECT {COLS} FROM servers WHERE id=?1"), [id], map)
-        .optional()?
-        .ok_or_else(|| AppError::NotFound(format!("sunucu {id}")))
+    c.query_row(
+        &format!("SELECT {COLS} FROM servers WHERE id=?1"),
+        [id],
+        map,
+    )
+    .optional()?
+    .ok_or_else(|| AppError::NotFound(format!("sunucu {id}")))
 }
 
 pub fn validate(input: &ServerInput) -> AppResult<()> {
@@ -46,10 +52,15 @@ pub fn validate(input: &ServerInput) -> AppResult<()> {
     crate::security::validate::host(&input.host)?;
     crate::security::validate::username(&input.username)?;
     if input.port == 0 {
-        return Err(AppError::Validation("Port 1-65535 aralığında olmalı".into()));
+        return Err(AppError::Validation(
+            "Port 1-65535 aralığında olmalı".into(),
+        ));
     }
-    if input.auth_type == AuthType::Key && input.key_path.as_deref().unwrap_or("").trim().is_empty() {
-        return Err(AppError::Validation("Anahtar kimlik doğrulaması için anahtar dosyası gerekli".into()));
+    if input.auth_type == AuthType::Key && input.key_path.as_deref().unwrap_or("").trim().is_empty()
+    {
+        return Err(AppError::Validation(
+            "Anahtar kimlik doğrulaması için anahtar dosyası gerekli".into(),
+        ));
     }
     Ok(())
 }
@@ -110,17 +121,26 @@ pub fn update(c: &Connection, id: &str, input: &ServerInput) -> AppResult<()> {
 }
 
 pub fn set_ai_mode(c: &Connection, id: &str, mode: AiMode) -> AppResult<()> {
-    c.execute("UPDATE servers SET ai_mode=?2, updated_at=?3 WHERE id=?1", params![id, mode.as_str(), now()])?;
+    c.execute(
+        "UPDATE servers SET ai_mode=?2, updated_at=?3 WHERE id=?1",
+        params![id, mode.as_str(), now()],
+    )?;
     Ok(())
 }
 
 pub fn set_favorite(c: &Connection, id: &str, fav: bool) -> AppResult<()> {
-    c.execute("UPDATE servers SET favorite=?2 WHERE id=?1", params![id, fav as i64])?;
+    c.execute(
+        "UPDATE servers SET favorite=?2 WHERE id=?1",
+        params![id, fav as i64],
+    )?;
     Ok(())
 }
 
 pub fn touch_connected(c: &Connection, id: &str) -> AppResult<()> {
-    c.execute("UPDATE servers SET last_connected_at=?2 WHERE id=?1", params![id, now()])?;
+    c.execute(
+        "UPDATE servers SET last_connected_at=?2 WHERE id=?1",
+        params![id, now()],
+    )?;
     Ok(())
 }
 

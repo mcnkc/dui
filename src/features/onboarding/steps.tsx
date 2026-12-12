@@ -1,4 +1,12 @@
-import { CheckCircle2, CircleDashed, FolderTree, KeyRound, ShieldCheck, Sparkles, SquareTerminal } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleDashed,
+  FolderTree,
+  KeyRound,
+  ShieldCheck,
+  Sparkles,
+  SquareTerminal,
+} from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Select, Switch } from "@/components/ui";
 import { ServerFields, testServer } from "@/features/servers/ServerFormDialog";
@@ -28,7 +36,9 @@ export function WelcomeStep() {
   return (
     <>
       <h1 className="title">DUI’ye hoş geldiniz</h1>
-      <p className="sub mb-5">Linux sunucularınızı tek, sade bir masaüstü uygulamasından yönetin. Birkaç adımda hazırız.</p>
+      <p className="sub mb-5">
+        Linux sunucularınızı tek, sade bir masaüstü uygulamasından yönetin. Birkaç adımda hazırız.
+      </p>
       {feats.map(([Icon, t, d]) => (
         <div key={t} className="row !h-auto !py-2">
           <span className="grid size-8 place-items-center rounded-lg border border-ln bg-s2 text-t2">
@@ -62,7 +72,9 @@ export function ServerStep({ st, update }: StepProps) {
   const save = async () => {
     setSaving(true);
     try {
-      const saved = st.saved ? await serversApi.update(st.saved.id, st.server) : await serversApi.create(st.server);
+      const saved = st.saved
+        ? await serversApi.update(st.saved.id, st.server)
+        : await serversApi.create(st.server);
       update({ saved });
       toast.ok("Sunucu kaydedildi", saved.name);
     } catch (e) {
@@ -74,13 +86,31 @@ export function ServerStep({ st, update }: StepProps) {
   return (
     <>
       <h1 className="title">İlk sunucunuzu ekleyin</h1>
-      <p className="sub mb-5">Parola veya özel anahtar kullanabilirsiniz. Ana makine parmak izi ilk bağlantıda size gösterilir.</p>
-      <ServerFields value={st.server} onChange={(server) => { update({ server }); setLatency(null); }} editing={st.saved} />
+      <p className="sub mb-5">
+        Parola veya özel anahtar kullanabilirsiniz. Ana makine parmak izi ilk bağlantıda size gösterilir.
+      </p>
+      <ServerFields
+        value={st.server}
+        onChange={(server) => {
+          update({ server });
+          setLatency(null);
+        }}
+        editing={st.saved}
+      />
       <div className="btns">
-        <Button onClick={test} loading={testing} icon={latency != null ? <CheckCircle2 className="text-ok" /> : undefined}>
+        <Button
+          onClick={test}
+          loading={testing}
+          icon={latency != null ? <CheckCircle2 className="text-ok" /> : undefined}
+        >
           {latency != null ? `Bağlantı başarılı · ${latency} ms` : "Bağlantıyı test et"}
         </Button>
-        <Button variant="primary" onClick={save} loading={saving} disabled={!st.server.name || !st.server.host}>
+        <Button
+          variant="primary"
+          onClick={save}
+          loading={saving}
+          disabled={!st.server.name || !st.server.host}
+        >
           {st.saved ? "Güncelle" : "Kaydet"}
         </Button>
       </div>
@@ -107,10 +137,16 @@ export function AiKeyStep({ st, update }: StepProps) {
     <>
       <h1 className="title">DUI AI’yı bağlayın</h1>
       <p className="sub mb-5">
-        DUI AI, Google Gemini API ile çalışır. Anahtarınızı Google AI Studio’dan alabilirsiniz; işletim sisteminizin güvenli kimlik deposunda saklanır. Model DUI tarafından yönetilir.
+        DUI AI, Google Gemini API ile çalışır. Anahtarınızı Google AI Studio’dan alabilirsiniz; işletim
+        sisteminizin güvenli kimlik deposunda saklanır. Model DUI tarafından yönetilir.
       </p>
       <div className="flex gap-2">
-        <Input type="password" placeholder="Gemini API anahtarı" value={key} onChange={(e) => setKey(e.target.value)} />
+        <Input
+          type="password"
+          placeholder="Gemini API anahtarı"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
         <Button variant="primary" icon={<KeyRound />} loading={busy} disabled={!key.trim()} onClick={save}>
           Doğrula ve kaydet
         </Button>
@@ -125,8 +161,16 @@ export function AiKeyStep({ st, update }: StepProps) {
 }
 
 const MODES: { id: AiMode; title: string; body: string }[] = [
-  { id: "ask", title: "Her işlemden önce sor", body: "Salt okunur incelemeler otomatik; dosya yazma, komut ve servis işlemleri tek tek onay ister." },
-  { id: "smart", title: "Akıllı onay", body: "Salt okunur ve düşük riskli işlemler (ör. klasör oluşturma) otomatik; orta ve üstü onay ister." },
+  {
+    id: "ask",
+    title: "Her işlemden önce sor",
+    body: "Salt okunur incelemeler otomatik; dosya yazma, komut ve servis işlemleri tek tek onay ister.",
+  },
+  {
+    id: "smart",
+    title: "Akıllı onay",
+    body: "Salt okunur ve düşük riskli işlemler (ör. klasör oluşturma) otomatik; orta ve üstü onay ister.",
+  },
   { id: "manual", title: "Elle yürütme", body: "AI yalnızca plan yapar; her adımı siz başlatırsınız." },
 ];
 
@@ -138,10 +182,18 @@ export function PermissionStep({ st, update }: StepProps) {
   return (
     <>
       <h1 className="title">AI izin tercihi</h1>
-      <p className="sub mb-5">Her sunucu için ayrıca değiştirilebilir. Kritik işlemler her kipte açık onay ister; tehlikeli komutlar her zaman engellenir.</p>
+      <p className="sub mb-5">
+        Her sunucu için ayrıca değiştirilebilir. Kritik işlemler her kipte açık onay ister; tehlikeli komutlar
+        her zaman engellenir.
+      </p>
       <div className="flex flex-col gap-2">
         {MODES.map((m) => (
-          <button key={m.id} className={cn("card hov !p-4 text-left", st.mode === m.id && "!border-ac")} onClick={() => choose(m.id)} aria-pressed={st.mode === m.id}>
+          <button
+            key={m.id}
+            className={cn("card hov !p-4 text-left", st.mode === m.id && "!border-ac")}
+            onClick={() => choose(m.id)}
+            aria-pressed={st.mode === m.id}
+          >
             <div className="flex items-center gap-2 font-medium">
               <ShieldCheck className={st.mode === m.id ? "text-ac" : "text-t3"} />
               {m.title}
@@ -196,7 +248,12 @@ export function CompleteStep({ st }: { st: WizardState }) {
     setState((await connectWithVerification(st.saved.id)) ? "ok" : "fail");
   };
   const items = [
-    ["Sunucu", st.saved ? `${st.saved.name} (${st.saved.username}@${st.saved.host})` : "Eklenmedi — daha sonra ekleyebilirsiniz"],
+    [
+      "Sunucu",
+      st.saved
+        ? `${st.saved.name} (${st.saved.username}@${st.saved.host})`
+        : "Eklenmedi — daha sonra ekleyebilirsiniz",
+    ],
     ["DUI AI", st.aiModel ? "Gemini bağlı" : "Yapılandırılmadı"],
     ["İzin kipi", MODES.find((m) => m.id === st.mode)?.title ?? st.mode],
   ];
@@ -215,8 +272,16 @@ export function CompleteStep({ st }: { st: WizardState }) {
           <Button onClick={connect} loading={state === "busy"}>
             Bağlantıyı doğrula
           </Button>
-          {state === "ok" && <span className="flex items-center gap-1.5 text-ok"><CheckCircle2 className="!size-4" /> Bağlandı</span>}
-          {state === "fail" && <span className="flex items-center gap-1.5 text-err"><CircleDashed className="!size-4" /> Bağlanılamadı</span>}
+          {state === "ok" && (
+            <span className="flex items-center gap-1.5 text-ok">
+              <CheckCircle2 className="!size-4" /> Bağlandı
+            </span>
+          )}
+          {state === "fail" && (
+            <span className="flex items-center gap-1.5 text-err">
+              <CircleDashed className="!size-4" /> Bağlanılamadı
+            </span>
+          )}
         </div>
       )}
     </>

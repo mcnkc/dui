@@ -111,7 +111,11 @@ impl AiService {
     }
 
     pub fn api_key() -> AppResult<String> {
-        secrets::get(secrets::GEMINI_ACCOUNT)?.filter(|k| !k.is_empty()).ok_or_else(|| AppError::Ai("Gemini API anahtarı yapılandırılmamış (Ayarlar → DUI AI)".into()))
+        secrets::get(secrets::GEMINI_ACCOUNT)?
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| {
+                AppError::Ai("Gemini API anahtarı yapılandırılmamış (Ayarlar → DUI AI)".into())
+            })
     }
 
     /// Store a new key after validating it. Returns the model that will be used.
@@ -145,11 +149,20 @@ impl AiService {
     }
 
     pub fn is_running(&self, conversation_id: &str) -> bool {
-        self.runs.lock().map(|r| r.contains_key(conversation_id)).unwrap_or(false)
+        self.runs
+            .lock()
+            .map(|r| r.contains_key(conversation_id))
+            .unwrap_or(false)
     }
 
     /// Start a turn. Returns the conversation id immediately; progress arrives as events.
-    pub fn send(self: &Arc<Self>, conversation_id: Option<String>, server_id: String, text: String, context: Option<String>) -> AppResult<String> {
+    pub fn send(
+        self: &Arc<Self>,
+        conversation_id: Option<String>,
+        server_id: String,
+        text: String,
+        context: Option<String>,
+    ) -> AppResult<String> {
         if text.trim().is_empty() {
             return Err(AppError::Validation("mesaj boş".into()));
         }
@@ -158,15 +171,21 @@ impl AiService {
             _ => {
                 let id = new_id();
                 let title: String = text.trim().chars().take(60).collect();
-                self.db.with(|c| repo::create(c, &id, Some(&server_id), &title))?;
+                self.db
+                    .with(|c| repo::create(c, &id, Some(&server_id), &title))?;
                 id
             }
         };
         let token = CancellationToken::new();
         {
-            let mut runs = self.runs.lock().map_err(|_| AppError::Internal("kilit".into()))?;
+            let mut runs = self
+                .runs
+                .lock()
+                .map_err(|_| AppError::Internal("kilit".into()))?;
             if runs.contains_key(&conv) {
-                return Err(AppError::Conflict("bu sohbette bir görev zaten çalışıyor".into()));
+                return Err(AppError::Conflict(
+                    "bu sohbette bir görev zaten çalışıyor".into(),
+                ));
             }
             runs.insert(conv.clone(), token.clone());
         }
@@ -174,7 +193,9 @@ impl AiService {
         let cid = conv.clone();
         tokio::spawn(async move {
             this.emit(&cid, json!({ "type": "turnStarted" }));
-            let res = this.run_turn(&cid, &server_id, &text, context.as_deref(), &token).await;
+            let res = this
+                .run_turn(&cid, &server_id, &text, context.as_deref(), &token)
+                .await;
             let status = match &res {
                 Ok(()) => "done",
                 Err(AppError::Cancelled) => "cancelled",
@@ -196,13 +217,22 @@ impl AiService {
     }
 
     pub fn cancel(&self, conversation_id: &str) {
-        if let Some(t) = self.runs.lock().ok().and_then(|r| r.get(conversation_id).cloned()) {
+        if let Some(t) = self
+            .runs
+            .lock()
+            .ok()
+            .and_then(|r| r.get(conversation_id).cloned())
+        {
             t.cancel();
         }
     }
 
     pub fn respond(&self, step_id: &str, approval: Approval) -> AppResult<()> {
-        let p = self.pending.lock().map_err(|_| AppError::Internal("kilit".into()))?.remove(step_id);
+        let p = self
+            .pending
+            .lock()
+            .map_err(|_| AppError::Internal("kilit".into()))?
+            .remove(step_id);
         match p {
             Some(p) => {
                 let _ = p.tx.send(approval);
@@ -212,8 +242,18 @@ impl AiService {
         }
     }
 
-    async fn system_prompt(&self, server_id: &str, mode: AiMode, server_name: &str, username: &str) -> String {
-        let cached = self.sys_cache.lock().ok().and_then(|m| m.get(server_id).cloned());
+    async fn system_prompt(
+        &self,
+        server_id: &str,
+        mode: AiMode,
+        server_name: &str,
+        username: &str,
+    ) -> String {
+        let cached = self
+            .sys_cache
+            .lock()
+            .ok()
+            .and_then(|m| m.get(server_id).cloned());
         let os = match cached {
             Some(c) => c,
             None => {
@@ -258,13 +298,27 @@ impl AiService {
         )
     }
 
-    async fn run_turn(&self, cid: &str, server_id: &str, text: &str, context: Option<&str>, cancel: &CancellationToken) -> AppResult<()> {
+    async fn run_turn(
+        &self,
+        cid: &str,
+        server_id: &str,
+        text: &str,
+        context: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> AppResult<()> {
         let provider = self.provider().await?;
         let profile = self.db.with(|c| servers::get(c, server_id))?;
         let mode = profile.ai_mode;
-        let system = self.system_prompt(server_id, mode, &profile.name, &profile.username).await;
+        let system = self
+            .system_prompt(server_id, mode, &profile.name, &profile.username)
+            .await;
         let decls = tools::declarations();
-        let mut contents: Vec<Value> = self.db.with(|c| repo::messages(c, cid))?.into_iter().map(|(_, v)| v).collect();
+        let mut contents: Vec<Value> = self
+            .db
+            .with(|c| repo::messages(c, cid))?
+            .into_iter()
+            .map(|(_, v)| v)
+            .collect();
         let mut parts = vec![json!({ "text": text })];
         if let Some(ctx) = context.filter(|c| !c.trim().is_empty()) {
             let ctx: String = ctx.chars().take(30_000).collect();
@@ -283,7 +337,8 @@ impl AiService {
                 r = provider.generate(&system, &contents, &decls) => r?,
                 _ = cancel.cancelled() => return Err(AppError::Cancelled),
             };
-            self.db.with(|c| repo::add_message(c, cid, "model", &turn.content))?;
+            self.db
+                .with(|c| repo::add_message(c, cid, "model", &turn.content))?;
             contents.push(turn.content.clone());
             if !turn.text.trim().is_empty() {
                 self.emit(cid, json!({ "type": "text", "text": turn.text }));
@@ -293,7 +348,9 @@ impl AiService {
             }
             let mut responses = Vec::new();
             for call in &turn.calls {
-                let resp = self.handle_call(cid, server_id, &profile.name, mode, call, cancel).await;
+                let resp = self
+                    .handle_call(cid, server_id, &profile.name, mode, call, cancel)
+                    .await;
                 responses.push((call.id.clone(), call.name.clone(), resp));
                 if cancel.is_cancelled() {
                     break;
@@ -310,10 +367,28 @@ impl AiService {
         Ok(())
     }
 
-    async fn handle_call(&self, cid: &str, server_id: &str, server_name: &str, mode: AiMode, call: &provider::FunctionCall, cancel: &CancellationToken) -> Value {
+    async fn handle_call(
+        &self,
+        cid: &str,
+        server_id: &str,
+        server_name: &str,
+        mode: AiMode,
+        call: &provider::FunctionCall,
+        cancel: &CancellationToken,
+    ) -> Value {
         if call.name == "propose_plan" {
-            let steps: Vec<String> = call.args["steps"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-            self.emit(cid, json!({ "type": "plan", "title": call.args["title"], "steps": steps }));
+            let steps: Vec<String> = call.args["steps"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            self.emit(
+                cid,
+                json!({ "type": "plan", "title": call.args["title"], "steps": steps }),
+            );
             return json!({ "ok": true, "note": "Plan kullanıcıya gösterildi; adımları araçlarla yürüt." });
         }
         let id = new_id();
@@ -345,7 +420,13 @@ impl AiService {
             view.status = "awaiting".into();
             let (tx, rx) = oneshot::channel();
             if let Ok(mut p) = self.pending.lock() {
-                p.insert(id.clone(), Pending { tx, conversation_id: cid.to_string() });
+                p.insert(
+                    id.clone(),
+                    Pending {
+                        tx,
+                        conversation_id: cid.to_string(),
+                    },
+                );
             }
             self.emit(cid, json!({ "type": "step", "step": view }));
             let answer = tokio::select! {
@@ -353,7 +434,9 @@ impl AiService {
                 _ = cancel.cancelled() => None,
             };
             let approved = match &answer {
-                Some(a) if a.approve && decision == Decision::Confirm => a.confirmation.as_deref().map(str::trim) == Some(server_name),
+                Some(a) if a.approve && decision == Decision::Confirm => {
+                    a.confirmation.as_deref().map(str::trim) == Some(server_name)
+                }
                 Some(a) => a.approve,
                 None => false,
             };
@@ -377,7 +460,12 @@ impl AiService {
                     tunnels: self.tunnels.clone(),
                     cancel: cancel.clone(),
                 };
-                match tokio::time::timeout(TOOL_TIMEOUT, tools::execute(&ctx, &call.name, &call.args)).await {
+                match tokio::time::timeout(
+                    TOOL_TIMEOUT,
+                    tools::execute(&ctx, &call.name, &call.args),
+                )
+                .await
+                {
                     Ok(r) => r,
                     Err(_) => Err(AppError::Timeout),
                 }
@@ -386,11 +474,20 @@ impl AiService {
         match result {
             Ok(v) => {
                 let failed = v["exitCode"].as_i64().map(|c| c != 0).unwrap_or(false);
-                view.status = if failed { "error".into() } else { "done".into() };
+                view.status = if failed {
+                    "error".into()
+                } else {
+                    "done".into()
+                };
                 view.result = Some(summarize(&v));
                 self.emit(cid, json!({ "type": "step", "step": view }));
                 if plan.risk != crate::security::risk::Risk::ReadOnly {
-                    self.audit_ai(server_id, &plan.title, &plan.preview, if failed { "error" } else { "ok" });
+                    self.audit_ai(
+                        server_id,
+                        &plan.title,
+                        &plan.preview,
+                        if failed { "error" } else { "ok" },
+                    );
                 }
                 let mut v = v;
                 v["_dui"] = meta(&view);
@@ -410,7 +507,18 @@ impl AiService {
 
     fn audit_ai(&self, server_id: &str, title: &str, preview: &str, status: &str) {
         let detail: String = preview.chars().take(500).collect();
-        audit::record(&self.db, &self.emitter, Audit { server_id: Some(server_id), category: "ai", action: title, detail: Some(&detail), status, actor: "ai" });
+        audit::record(
+            &self.db,
+            &self.emitter,
+            Audit {
+                server_id: Some(server_id),
+                category: "ai",
+                action: title,
+                detail: Some(&detail),
+                status,
+                actor: "ai",
+            },
+        );
     }
 
     pub fn transcript(&self, conversation_id: &str) -> AppResult<Vec<TranscriptItem>> {
@@ -424,11 +532,34 @@ fn summarize(v: &Value) -> String {
         let out = v["stdout"].as_str().unwrap_or("");
         let err = v["stderr"].as_str().unwrap_or("");
         let body = if out.trim().is_empty() { err } else { out };
-        let tail: String = body.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-        return format!("çıkış kodu {code}{}", if tail.is_empty() { String::new() } else { format!("\n{tail}") });
+        let tail: String = body
+            .lines()
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
+        return format!(
+            "çıkış kodu {code}{}",
+            if tail.is_empty() {
+                String::new()
+            } else {
+                format!("\n{tail}")
+            }
+        );
     }
     if let Some(o) = v["output"].as_str() {
-        return o.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+        return o
+            .lines()
+            .rev()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
     }
     if v["ok"].as_bool() == Some(true) {
         return "tamamlandı".into();
@@ -440,17 +571,24 @@ fn summarize(v: &Value) -> String {
 pub fn build_transcript(msgs: &[(String, Value)]) -> Vec<TranscriptItem> {
     let mut out = Vec::new();
     for (role, content) in msgs {
-        let Some(parts) = content["parts"].as_array() else { continue };
+        let Some(parts) = content["parts"].as_array() else {
+            continue;
+        };
         for p in parts {
             if role == "user" {
                 if let Some(t) = p["text"].as_str() {
                     if !t.starts_with(CONTEXT_MARK) {
-                        out.push(TranscriptItem::User { text: t.to_string() });
+                        out.push(TranscriptItem::User {
+                            text: t.to_string(),
+                        });
                     }
                 }
                 if let Some(meta) = p["functionResponse"]["response"].get("_dui") {
                     if let Ok(mut step) = serde_json::from_value::<StepViewDe>(meta.clone()) {
-                        if step.status == "running" || step.status == "awaiting" || step.status == "pending" {
+                        if step.status == "running"
+                            || step.status == "awaiting"
+                            || step.status == "pending"
+                        {
                             step.status = "error".into();
                         }
                         out.push(TranscriptItem::Step { step: step.into() });
@@ -461,13 +599,22 @@ pub fn build_transcript(msgs: &[(String, Value)]) -> Vec<TranscriptItem> {
                     continue;
                 }
                 if let Some(t) = p["text"].as_str().filter(|t| !t.trim().is_empty()) {
-                    out.push(TranscriptItem::Assistant { text: t.to_string() });
+                    out.push(TranscriptItem::Assistant {
+                        text: t.to_string(),
+                    });
                 }
                 if p["functionCall"]["name"].as_str() == Some("propose_plan") {
                     let a = &p["functionCall"]["args"];
                     out.push(TranscriptItem::Plan {
                         title: a["title"].as_str().unwrap_or_default().into(),
-                        steps: a["steps"].as_array().map(|x| x.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+                        steps: a["steps"]
+                            .as_array()
+                            .map(|x| {
+                                x.iter()
+                                    .filter_map(|v| v.as_str().map(str::to_owned))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                     });
                 }
             }
@@ -491,7 +638,17 @@ struct StepViewDe {
 
 impl From<StepViewDe> for StepView {
     fn from(s: StepViewDe) -> Self {
-        StepView { id: s.id, tool: s.tool, title: s.title, preview: s.preview, risk: s.risk, reasons: s.reasons, status: s.status, decision: None, result: s.result }
+        StepView {
+            id: s.id,
+            tool: s.tool,
+            title: s.title,
+            preview: s.preview,
+            risk: s.risk,
+            reasons: s.reasons,
+            status: s.status,
+            decision: None,
+            result: s.result,
+        }
     }
 }
 
@@ -502,10 +659,22 @@ mod tests {
     #[test]
     fn transcript_from_history() {
         let msgs = vec![
-            ("user".to_string(), json!({"role":"user","parts":[{"text":"nginx'i kontrol et"},{"text":format!("{CONTEXT_MARK}\nfoo")}]})),
-            ("model".to_string(), json!({"role":"model","parts":[{"text":"Plan:"},{"functionCall":{"name":"propose_plan","args":{"title":"Kontrol","steps":["a","b"]}}}]})),
-            ("user".to_string(), json!({"role":"user","parts":[{"functionResponse":{"name":"execute_command","response":{"exitCode":0,"_dui":{"id":"1","tool":"execute_command","title":"Komut","preview":"ls","risk":"readOnly","status":"done","result":"ok"}}}}]})),
-            ("model".to_string(), json!({"role":"model","parts":[{"text":"Bitti."}]})),
+            (
+                "user".to_string(),
+                json!({"role":"user","parts":[{"text":"nginx'i kontrol et"},{"text":format!("{CONTEXT_MARK}\nfoo")}]}),
+            ),
+            (
+                "model".to_string(),
+                json!({"role":"model","parts":[{"text":"Plan:"},{"functionCall":{"name":"propose_plan","args":{"title":"Kontrol","steps":["a","b"]}}}]}),
+            ),
+            (
+                "user".to_string(),
+                json!({"role":"user","parts":[{"functionResponse":{"name":"execute_command","response":{"exitCode":0,"_dui":{"id":"1","tool":"execute_command","title":"Komut","preview":"ls","risk":"readOnly","status":"done","result":"ok"}}}}]}),
+            ),
+            (
+                "model".to_string(),
+                json!({"role":"model","parts":[{"text":"Bitti."}]}),
+            ),
         ];
         let t = build_transcript(&msgs);
         assert_eq!(t.len(), 5);

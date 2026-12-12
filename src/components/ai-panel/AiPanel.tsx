@@ -1,5 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, History, KeyRound, Paperclip, PanelRightClose, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
+import {
+  ArrowUp,
+  History,
+  KeyRound,
+  Paperclip,
+  PanelRightClose,
+  Plus,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, Spinner } from "@/components/ui";
 import { useActiveServer } from "@/hooks/useActiveServer";
@@ -29,8 +40,16 @@ export function AiPanel() {
   const msgsRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
 
-  const { data: status } = useQuery({ queryKey: ["ai-status"], queryFn: aiApi.status, enabled: inTauri && open });
-  const { data: convs = [] } = useQuery({ queryKey: ["ai-conversations"], queryFn: aiApi.conversations, enabled: inTauri && histOpen });
+  const { data: status } = useQuery({
+    queryKey: ["ai-status"],
+    queryFn: aiApi.status,
+    enabled: inTauri && open,
+  });
+  const { data: convs = [] } = useQuery({
+    queryKey: ["ai-conversations"],
+    queryFn: aiApi.conversations,
+    enabled: inTauri && histOpen,
+  });
 
   useEffect(() => {
     msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "smooth" });
@@ -85,10 +104,21 @@ export function AiPanel() {
             DUI AI
           </b>
           <span className="flex-1" />
-          <button className="ib" title="Sohbet geçmişi" aria-label="Geçmiş" data-hist-toggle onClick={() => setHistOpen((v) => !v)}>
+          <button
+            className="ib"
+            title="Sohbet geçmişi"
+            aria-label="Geçmiş"
+            data-hist-toggle
+            onClick={() => setHistOpen((v) => !v)}
+          >
             <History />
           </button>
-          <button className="ib" title="Yeni sohbet" aria-label="Yeni sohbet" onClick={() => setConversation(null, [])}>
+          <button
+            className="ib"
+            title="Yeni sohbet"
+            aria-label="Yeni sohbet"
+            onClick={() => setConversation(null, [])}
+          >
             <Plus />
           </button>
           <button className="ib" title="Kapat" aria-label="Kapat" onClick={() => setOpen(false)}>
@@ -125,8 +155,13 @@ export function AiPanel() {
               <div className="lb mb-2">
                 <KeyRound /> Gemini API anahtarı gerekli
               </div>
-              <p className="m-0 mb-3 text-[12px] text-t2">DUI AI, sunucu görevlerini planlamak için Google Gemini kullanır. Anahtar işletim sistemi kimlik deposunda saklanır.</p>
-              <Button variant="primary" onClick={() => go("settings")}>Ayarlara git</Button>
+              <p className="m-0 mb-3 text-[12px] text-t2">
+                DUI AI, sunucu görevlerini planlamak için Google Gemini kullanır. Anahtar işletim sistemi
+                kimlik deposunda saklanır.
+              </p>
+              <Button variant="primary" onClick={() => go("settings")}>
+                Ayarlara git
+              </Button>
             </div>
           )}
           {configured && items.length === 0 && (
@@ -142,7 +177,11 @@ export function AiPanel() {
               </p>
               {server && (
                 <div className="mt-1 flex flex-col gap-1">
-                  {["Sistem sağlığını özetle", "En çok bellek kullanan süreçler hangileri?", "PM2 uygulamalarında hata var mı?"].map((s) => (
+                  {[
+                    "Sistem sağlığını özetle",
+                    "En çok bellek kullanan süreçler hangileri?",
+                    "PM2 uygulamalarında hata var mı?",
+                  ].map((s) => (
                     <button key={s} className="row !m-0 !h-8 text-t2" onClick={() => setDraft(s)}>
                       {s}
                     </button>
@@ -198,7 +237,12 @@ export function AiPanel() {
               }}
             />
             {running ? (
-              <button type="button" className="snd" aria-label="Durdur" onClick={() => conversationId && aiApi.cancel(conversationId)}>
+              <button
+                type="button"
+                className="snd"
+                aria-label="Durdur"
+                onClick={() => conversationId && aiApi.cancel(conversationId)}
+              >
                 <Square className="!size-3" fill="currentColor" />
               </button>
             ) : (
@@ -208,7 +252,9 @@ export function AiPanel() {
             )}
           </form>
           <div className="hint">
-            <span>{server ? (connected ? MODE_HINT[server.aiMode] : "Sunucu bağlı değil — araçlar çalışmaz") : ""}</span>
+            <span>
+              {server ? (connected ? MODE_HINT[server.aiMode] : "Sunucu bağlı değil — araçlar çalışmaz") : ""}
+            </span>
             <span>Göndermek için Enter</span>
           </div>
         </div>

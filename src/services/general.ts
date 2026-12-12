@@ -14,15 +14,32 @@ export const activityApi = {
 
 export const snippetsApi = {
   list: (serverId?: string | null) => call<Snippet[]>("snippets_list", { serverId: serverId ?? null }),
-  save: (s: { id?: string | null; name: string; command: string; serverId?: string | null; favorite: boolean }) =>
-    call<string>("snippet_save", { id: s.id ?? null, name: s.name, command: s.command, serverId: s.serverId ?? null, favorite: s.favorite }),
+  save: (s: {
+    id?: string | null;
+    name: string;
+    command: string;
+    serverId?: string | null;
+    favorite: boolean;
+  }) =>
+    call<string>("snippet_save", {
+      id: s.id ?? null,
+      name: s.name,
+      command: s.command,
+      serverId: s.serverId ?? null,
+      favorite: s.favorite,
+    }),
   remove: (id: string) => call<void>("snippet_delete", { id }),
 };
 
 export const commandApi = {
   assess: (command: string) => call<Assessment>("command_assess", { command }),
   run: (serverId: string, command: string, opId?: string, timeoutSecs?: number) =>
-    call<ExecOutput>("command_run", { serverId, command, opId: opId ?? null, timeoutSecs: timeoutSecs ?? null }),
+    call<ExecOutput>("command_run", {
+      serverId,
+      command,
+      opId: opId ?? null,
+      timeoutSecs: timeoutSecs ?? null,
+    }),
   cancel: (opId: string) => call<boolean>("op_cancel", { opId }),
 };
 

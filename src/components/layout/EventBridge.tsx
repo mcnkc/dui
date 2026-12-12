@@ -15,17 +15,25 @@ export function EventBridge() {
 
   useEffect(() => {
     if (!inTauri) return;
-    serversApi.statuses().then(useServers.getState().setStatuses).catch(() => undefined);
+    serversApi
+      .statuses()
+      .then(useServers.getState().setStatuses)
+      .catch(() => undefined);
   }, []);
 
   useTauriEvent<ConnStatus>("connection-status", (s) => {
     const prev = useServers.getState().statuses[s.serverId];
     setStatus(s);
-    if (prev?.state === "connected" && (s.state === "reconnecting" || s.state === "disconnected") && s.message) {
+    if (
+      prev?.state === "connected" &&
+      (s.state === "reconnecting" || s.state === "disconnected") &&
+      s.message
+    ) {
       toast.warn("Bağlantı kesildi", s.message);
     }
     if (prev?.state === "reconnecting" && s.state === "connected") toast.ok("Yeniden bağlandı");
-    if (s.state === "connected" || s.state === "disconnected") qc.invalidateQueries({ queryKey: [s.serverId] });
+    if (s.state === "connected" || s.state === "disconnected")
+      qc.invalidateQueries({ queryKey: [s.serverId] });
   });
 
   useTauriEvent<AiEvent>("ai-event", (e) => {
@@ -46,7 +54,9 @@ export function EventBridge() {
   });
 
   useTauriEvent("activity-event", () => qc.invalidateQueries({ queryKey: ["activity"] }));
-  useTauriEvent("tunnel-event", () => qc.invalidateQueries({ predicate: (q) => q.queryKey.includes("tunnels") }));
+  useTauriEvent("tunnel-event", () =>
+    qc.invalidateQueries({ predicate: (q) => q.queryKey.includes("tunnels") }),
+  );
 
   return null;
 }

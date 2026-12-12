@@ -24,8 +24,20 @@ pub async fn settings_set(state: State<'_>, key: String, value: Value) -> AppRes
 }
 
 #[tauri::command]
-pub async fn activity_list(state: State<'_>, server_id: Option<String>, category: Option<String>, limit: Option<u32>) -> AppResult<Vec<ActivityEntry>> {
-    state.db.with(|c| activity::list(c, server_id.as_deref(), category.as_deref(), limit.unwrap_or(200).min(2000)))
+pub async fn activity_list(
+    state: State<'_>,
+    server_id: Option<String>,
+    category: Option<String>,
+    limit: Option<u32>,
+) -> AppResult<Vec<ActivityEntry>> {
+    state.db.with(|c| {
+        activity::list(
+            c,
+            server_id.as_deref(),
+            category.as_deref(),
+            limit.unwrap_or(200).min(2000),
+        )
+    })
 }
 
 #[tauri::command]
@@ -39,8 +51,24 @@ pub async fn snippets_list(state: State<'_>, server_id: Option<String>) -> AppRe
 }
 
 #[tauri::command]
-pub async fn snippet_save(state: State<'_>, id: Option<String>, name: String, command: String, server_id: Option<String>, favorite: bool) -> AppResult<String> {
-    state.db.with(|c| snippets::upsert(c, id.as_deref(), &name, &command, server_id.as_deref(), favorite))
+pub async fn snippet_save(
+    state: State<'_>,
+    id: Option<String>,
+    name: String,
+    command: String,
+    server_id: Option<String>,
+    favorite: bool,
+) -> AppResult<String> {
+    state.db.with(|c| {
+        snippets::upsert(
+            c,
+            id.as_deref(),
+            &name,
+            &command,
+            server_id.as_deref(),
+            favorite,
+        )
+    })
 }
 
 #[tauri::command]
@@ -55,15 +83,35 @@ pub async fn command_assess(command: String) -> AppResult<Assessment> {
 
 /// Run a user-typed command (quick run / snippets). Blocked commands are refused.
 #[tauri::command]
-pub async fn command_run(state: State<'_>, server_id: String, command: String, op_id: Option<String>, timeout_secs: Option<u64>) -> AppResult<ExecOutput> {
+pub async fn command_run(
+    state: State<'_>,
+    server_id: String,
+    command: String,
+    op_id: Option<String>,
+    timeout_secs: Option<u64>,
+) -> AppResult<ExecOutput> {
     let a = risk::classify(&command);
     if a.risk == risk::Risk::Blocked {
-        return Err(AppError::Validation(format!("DUI bu komutu engelledi: {}", a.reasons.join(", "))));
+        return Err(AppError::Validation(format!(
+            "DUI bu komutu engelledi: {}",
+            a.reasons.join(", ")
+        )));
     }
     let s = session(&state, &server_id).await?;
     let token = state.op_token(op_id.as_deref());
-    let opts = ExecOptions { cancel: token, ..ExecOptions::timeout(timeout_secs.unwrap_or(300).clamp(1, 3600)) };
-    let res = audited(&state, &server_id, "command", "Komut çalıştırıldı", &command, s.exec(&login_shell(&command), opts)).await;
+    let opts = ExecOptions {
+        cancel: token,
+        ..ExecOptions::timeout(timeout_secs.unwrap_or(300).clamp(1, 3600))
+    };
+    let res = audited(
+        &state,
+        &server_id,
+        "command",
+        "Komut çalıştırıldı",
+        &command,
+        s.exec(&login_shell(&command), opts),
+    )
+    .await;
     state.op_done(op_id.as_deref());
     res
 }
@@ -85,7 +133,9 @@ pub async fn local_roots() -> AppResult<Vec<String>> {
 
 #[tauri::command]
 pub async fn local_list(path: String) -> AppResult<Vec<FileEntry>> {
-    tokio::task::spawn_blocking(move || local::list(&path)).await.map_err(|e| AppError::Internal(e.to_string()))?
+    tokio::task::spawn_blocking(move || local::list(&path))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
 }
 
 #[tauri::command]
@@ -125,6 +175,14 @@ pub struct AppInfo {
 #[tauri::command]
 pub async fn app_info(app: tauri::AppHandle) -> AppResult<AppInfo> {
     use tauri::Manager;
-    let dir = app.path().app_data_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(AppInfo { version: env!("CARGO_PKG_VERSION").into(), data_dir: dir, platform: std::env::consts::OS.into() })
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(AppInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        data_dir: dir,
+        platform: std::env::consts::OS.into(),
+    })
 }

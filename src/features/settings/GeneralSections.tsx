@@ -23,7 +23,11 @@ export function PreferencesSection() {
       <Section title="Çalışma alanı">
         <div className="card !py-1">
           <SettingRow label="Kenar çubuğu açık">
-            <Switch label="Kenar çubuğu" checked={ui.sidebarOpen} onCheckedChange={() => ui.toggleSidebar()} />
+            <Switch
+              label="Kenar çubuğu"
+              checked={ui.sidebarOpen}
+              onCheckedChange={() => ui.toggleSidebar()}
+            />
           </SettingRow>
           <SettingRow label="DUI AI paneli açık">
             <Switch label="AI paneli" checked={ui.aiOpen} onCheckedChange={(v) => ui.setAiOpen(v)} />
@@ -59,9 +63,16 @@ export function AboutSection() {
   return (
     <Section title="DUI hakkında">
       <div className="card !py-1">
-        <SettingRow label="Sürüm"><span className="mono">{data?.version ?? "—"}</span></SettingRow>
-        <SettingRow label="Platform"><span className="mono">{data?.platform ?? "—"}</span></SettingRow>
-        <SettingRow label="Veri dizini" hint="SQLite veritabanı (kimlik bilgileri burada değil, işletim sistemi deposunda)">
+        <SettingRow label="Sürüm">
+          <span className="mono">{data?.version ?? "—"}</span>
+        </SettingRow>
+        <SettingRow label="Platform">
+          <span className="mono">{data?.platform ?? "—"}</span>
+        </SettingRow>
+        <SettingRow
+          label="Veri dizini"
+          hint="SQLite veritabanı (kimlik bilgileri burada değil, işletim sistemi deposunda)"
+        >
           <span className="mono selectable text-[12px] text-t3">{data?.dataDir ?? "—"}</span>
         </SettingRow>
       </div>

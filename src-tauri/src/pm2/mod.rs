@@ -47,7 +47,9 @@ async fn run(s: &ServerSession, c: &str, timeout: u64) -> AppResult<crate::ssh::
 
 pub fn parse_jlist(json: &str) -> AppResult<Vec<Pm2App>> {
     // pm2 may print warnings before the JSON array; locate the array start.
-    let start = json.find('[').ok_or_else(|| AppError::Internal("pm2 jlist çıktısı çözümlenemedi".into()))?;
+    let start = json
+        .find('[')
+        .ok_or_else(|| AppError::Internal("pm2 jlist çıktısı çözümlenemedi".into()))?;
     let arr: Vec<Value> = serde_json::from_str(json[start..].trim())?;
     let s = |v: &Value| v.as_str().map(str::to_owned);
     Ok(arr
@@ -64,7 +66,10 @@ pub fn parse_jlist(json: &str) -> AppResult<Vec<Pm2App>> {
                 uptime_since: env["pm_uptime"].as_i64(),
                 restarts: env["restart_time"].as_i64().unwrap_or(0),
                 unstable_restarts: env["unstable_restarts"].as_i64().unwrap_or(0),
-                exec_mode: env["exec_mode"].as_str().unwrap_or("fork_mode").replace("_mode", ""),
+                exec_mode: env["exec_mode"]
+                    .as_str()
+                    .unwrap_or("fork_mode")
+                    .replace("_mode", ""),
                 instances: env["instances"].as_i64(),
                 script: s(&env["pm_exec_path"]),
                 cwd: s(&env["pm_cwd"]),
@@ -82,11 +87,19 @@ pub fn parse_jlist(json: &str) -> AppResult<Vec<Pm2App>> {
 pub async fn status(s: &ServerSession) -> AppResult<Pm2Status> {
     let v = run(s, "pm2 --version", 30).await?;
     if !v.ok() {
-        return Ok(Pm2Status { installed: false, version: None, apps: vec![] });
+        return Ok(Pm2Status {
+            installed: false,
+            version: None,
+            apps: vec![],
+        });
     }
     let version = v.stdout.lines().last().map(|l| l.trim().to_string());
     let out = run(s, "pm2 jlist", 30).await?.check()?;
-    Ok(Pm2Status { installed: true, version, apps: parse_jlist(&out.stdout)? })
+    Ok(Pm2Status {
+        installed: true,
+        version,
+        apps: parse_jlist(&out.stdout)?,
+    })
 }
 
 fn target(t: &str) -> AppResult<String> {
@@ -102,7 +115,11 @@ pub async fn action(s: &ServerSession, name: &str, action: &str) -> AppResult<St
     let c = match action {
         "start" | "stop" | "restart" | "delete" | "reset" | "flush" => cmd("pm2", &[action, &t]),
         "reload" => cmd("pm2", &["reload", &t, "--update-env"]),
-        _ => return Err(AppError::Validation(format!("bilinmeyen PM2 işlemi: {action}"))),
+        _ => {
+            return Err(AppError::Validation(format!(
+                "bilinmeyen PM2 işlemi: {action}"
+            )))
+        }
     };
     Ok(run(s, &c, 120).await?.check()?.stdout)
 }
@@ -112,12 +129,24 @@ pub async fn scale(s: &ServerSession, name: &str, instances: u32) -> AppResult<S
     if instances == 0 || instances > 256 {
         return Err(AppError::Validation("örnek sayısı 1-256 olmalı".into()));
     }
-    Ok(run(s, &cmd("pm2", &["scale", &t, &instances.to_string()]), 120).await?.check()?.stdout)
+    Ok(
+        run(s, &cmd("pm2", &["scale", &t, &instances.to_string()]), 120)
+            .await?
+            .check()?
+            .stdout,
+    )
 }
 
 pub async fn logs(s: &ServerSession, name: &str, lines: u32, kind: &str) -> AppResult<String> {
     let t = target(name)?;
-    let mut args = vec!["logs".to_string(), t, "--nostream".into(), "--raw".into(), "--lines".into(), lines.min(5000).to_string()];
+    let mut args = vec![
+        "logs".to_string(),
+        t,
+        "--nostream".into(),
+        "--raw".into(),
+        "--lines".into(),
+        lines.min(5000).to_string(),
+    ];
     match kind {
         "out" => args.push("--out".into()),
         "err" => args.push("--err".into()),
@@ -130,7 +159,10 @@ pub async fn env(s: &ServerSession, pm_id: i64) -> AppResult<BTreeMap<String, St
     let out = run(s, "pm2 jlist", 30).await?.check()?;
     let start = out.stdout.find('[').unwrap_or(0);
     let arr: Vec<Value> = serde_json::from_str(out.stdout[start..].trim())?;
-    let app = arr.iter().find(|a| a["pm_id"].as_i64() == Some(pm_id)).ok_or(AppError::NotFound("PM2 uygulaması".into()))?;
+    let app = arr
+        .iter()
+        .find(|a| a["pm_id"].as_i64() == Some(pm_id))
+        .ok_or(AppError::NotFound("PM2 uygulaması".into()))?;
     let mut map = BTreeMap::new();
     if let Some(obj) = app["pm2_env"]["env"].as_object() {
         for (k, v) in obj {
@@ -167,7 +199,12 @@ pub fn build_start(app: &NewApp) -> AppResult<String> {
     if app.script.trim().is_empty() || app.script.contains('\n') {
         return Err(AppError::Validation("betik gerekli".into()));
     }
-    let mut a: Vec<String> = vec!["start".into(), app.script.clone(), "--name".into(), app.name.clone()];
+    let mut a: Vec<String> = vec![
+        "start".into(),
+        app.script.clone(),
+        "--name".into(),
+        app.name.clone(),
+    ];
     if let Some(cwd) = app.cwd.as_deref().filter(|c| !c.is_empty()) {
         validate::remote_path(cwd)?;
         a.extend(["--cwd".into(), cwd.into()]);
@@ -177,7 +214,12 @@ pub fn build_start(app: &NewApp) -> AppResult<String> {
         a.extend(["--interpreter".into(), i.into()]);
     }
     if app.cluster || app.instances.is_some() {
-        a.extend(["-i".into(), app.instances.map(|n| n.to_string()).unwrap_or_else(|| "max".into())]);
+        a.extend([
+            "-i".into(),
+            app.instances
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "max".into()),
+        ]);
     }
     if app.watch {
         a.push("--watch".into());
@@ -191,14 +233,22 @@ pub fn build_start(app: &NewApp) -> AppResult<String> {
     let mut line = String::new();
     for (k, v) in &app.env {
         if !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || k.is_empty() {
-            return Err(AppError::Validation(format!("geçersiz ortam değişkeni adı: {k}")));
+            return Err(AppError::Validation(format!(
+                "geçersiz ortam değişkeni adı: {k}"
+            )));
         }
         line.push_str(&format!("{k}={} ", quote(v)));
     }
     line.push_str(&cmd("pm2", &a));
     if let Some(args) = app.args.as_deref().filter(|c| !c.trim().is_empty()) {
         line.push_str(" -- ");
-        line.push_str(&args.split_whitespace().map(quote).collect::<Vec<_>>().join(" "));
+        line.push_str(
+            &args
+                .split_whitespace()
+                .map(quote)
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
     }
     Ok(line)
 }
@@ -211,12 +261,21 @@ pub async fn create(s: &ServerSession, app: &NewApp) -> AppResult<String> {
 pub async fn start_ecosystem(s: &ServerSession, path: &str) -> AppResult<String> {
     validate::remote_path(path)?;
     let dir = crate::sftp::parent(path);
-    Ok(run(s, &format!("cd {} && {}", quote(&dir), cmd("pm2", &["start", path])), 180).await?.check()?.stdout)
+    Ok(run(
+        s,
+        &format!("cd {} && {}", quote(&dir), cmd("pm2", &["start", path])),
+        180,
+    )
+    .await?
+    .check()?
+    .stdout)
 }
 
 pub async fn global(s: &ServerSession, op: &str) -> AppResult<String> {
     match op {
-        "save" | "resurrect" | "update" => Ok(run(s, &cmd("pm2", &[op]), 120).await?.check()?.stdout),
+        "save" | "resurrect" | "update" => {
+            Ok(run(s, &cmd("pm2", &[op]), 120).await?.check()?.stdout)
+        }
         "startup" => {
             // `pm2 startup` prints the privileged command to run; execute it through sudo.
             let out = run(s, "pm2 startup systemd", 60).await?;
@@ -226,11 +285,22 @@ pub async fn global(s: &ServerSession, op: &str) -> AppResult<String> {
                 .find(|l| l.trim_start().starts_with("sudo ") && l.contains("pm2"))
                 .map(|l| l.trim().trim_start_matches("sudo ").to_string());
             match line {
-                Some(l) => Ok(s.exec_privileged(&l, ExecOptions::timeout(120)).await?.check()?.stdout),
+                Some(l) => Ok(s
+                    .exec_privileged(&l, ExecOptions::timeout(120))
+                    .await?
+                    .check()?
+                    .stdout),
                 None => Ok(out.stdout),
             }
         }
-        "unstartup" => Ok(s.exec_privileged(&login_shell("pm2 unstartup systemd"), ExecOptions::timeout(120)).await?.check()?.stdout),
+        "unstartup" => Ok(s
+            .exec_privileged(
+                &login_shell("pm2 unstartup systemd"),
+                ExecOptions::timeout(120),
+            )
+            .await?
+            .check()?
+            .stdout),
         _ => Err(AppError::Validation(format!("bilinmeyen PM2 işlemi: {op}"))),
     }
 }
@@ -269,7 +339,10 @@ mod tests {
         let line = build_start(&app).unwrap();
         assert!(line.starts_with("PORT=3000 pm2 start dist/main.js --name api --cwd /srv/api -i 2"));
         assert!(line.ends_with("-- --port 3000"));
-        let bad = NewApp { name: "a;b".into(), ..app };
+        let bad = NewApp {
+            name: "a;b".into(),
+            ..app
+        };
         assert!(build_start(&bad).is_err());
     }
 }

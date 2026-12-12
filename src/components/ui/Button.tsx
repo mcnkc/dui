@@ -38,7 +38,14 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   ref,
 ) {
   return (
-    <button ref={ref} type={type} aria-label={label} title={label} className={cn("ib", active && "on", className)} {...rest}>
+    <button
+      ref={ref}
+      type={type}
+      aria-label={label}
+      title={label}
+      className={cn("ib", active && "on", className)}
+      {...rest}
+    >
       {children}
     </button>
   );

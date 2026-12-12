@@ -39,7 +39,8 @@ export const useUi = create<UiState>()(
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setAiOpen: (aiOpen) => set({ aiOpen }),
       toggleAi: () => set((s) => ({ aiOpen: !s.aiOpen })),
-      go: (page) => set((s) => ({ page, visited: s.visited.includes(page) ? s.visited : [...s.visited, page] })),
+      go: (page) =>
+        set((s) => ({ page, visited: s.visited.includes(page) ? s.visited : [...s.visited, page] })),
       setPalette: (paletteOpen) => set({ paletteOpen }),
     }),
     {

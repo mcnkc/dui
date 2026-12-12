@@ -6,7 +6,11 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: (count, err) => !(err instanceof AppError && ["notConnected", "validation", "unsupported", "notFound"].includes(err.kind)) && count < 1,
+      retry: (count, err) =>
+        !(
+          err instanceof AppError &&
+          ["notConnected", "validation", "unsupported", "notFound"].includes(err.kind)
+        ) && count < 1,
     },
   },
 });

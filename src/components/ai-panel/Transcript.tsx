@@ -4,9 +4,7 @@ import type { StepView, TranscriptItem } from "@/types";
 import { RichText } from "./RichText";
 import { ApprovalCard, StepRow } from "./StepRow";
 
-type Block =
-  | { kind: "user"; text: string }
-  | { kind: "assistant"; parts: ReactNode[] };
+type Block = { kind: "user"; text: string } | { kind: "assistant"; parts: ReactNode[] };
 
 /** Groups transcript items into the reference layout: user bubbles + assistant blocks with step lists. */
 export function Transcript({ items, serverName }: { items: TranscriptItem[]; serverName: string }) {
@@ -70,7 +68,9 @@ export function Transcript({ items, serverName }: { items: TranscriptItem[]; ser
     <>
       {blocks.map((b, i) =>
         b.kind === "user" ? (
-          <div key={i} className="u">{b.text}</div>
+          <div key={i} className="u">
+            {b.text}
+          </div>
         ) : (
           <div key={i} className="a">
             <div className="who">

@@ -85,7 +85,9 @@ impl Serialize for AppError {
         st.serialize_field("kind", self.kind())?;
         st.serialize_field("message", &self.to_string())?;
         match self {
-            AppError::HostKeyUnknown(i) | AppError::HostKeyMismatch(i) => st.serialize_field("data", i)?,
+            AppError::HostKeyUnknown(i) | AppError::HostKeyMismatch(i) => {
+                st.serialize_field("data", i)?
+            }
             _ => st.serialize_field("data", &Option::<()>::None)?,
         }
         st.end()

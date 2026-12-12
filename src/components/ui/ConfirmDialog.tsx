@@ -21,7 +21,12 @@ export function ConfirmDialog() {
       footer={
         <>
           <Button onClick={() => done(false)}>Vazgeç</Button>
-          <Button variant={open?.danger ? "danger" : "primary"} disabled={!ok} onClick={() => done(true)} autoFocus={!open?.typeToConfirm}>
+          <Button
+            variant={open?.danger ? "danger" : "primary"}
+            disabled={!ok}
+            onClick={() => done(true)}
+            autoFocus={!open?.typeToConfirm}
+          >
             {open?.confirmLabel ?? "Onayla"}
           </Button>
         </>
@@ -33,7 +38,12 @@ export function ConfirmDialog() {
           <div className="label">
             Onaylamak için <b className="mono text-t1">{open.typeToConfirm}</b> yazın
           </div>
-          <Input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ok && done(true)} />
+          <Input
+            autoFocus
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && ok && done(true)}
+          />
         </div>
       )}
     </Dialog>

@@ -1,6 +1,16 @@
 import type { ReactNode } from "react";
 
-export function Section({ title, sub, children, actions }: { title: string; sub?: ReactNode; children: ReactNode; actions?: ReactNode }) {
+export function Section({
+  title,
+  sub,
+  children,
+  actions,
+}: {
+  title: string;
+  sub?: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
     <section className="mb-8">
       <div className="mb-3 flex items-end gap-3">

@@ -38,7 +38,11 @@ pub fn parse(passwd: &str, group: &str) -> (Vec<LinuxUser>, Vec<LinuxGroup>) {
             Some(LinuxGroup {
                 name: p[0].into(),
                 gid: p[2].parse().ok()?,
-                members: p[3].split(',').filter(|m| !m.is_empty()).map(str::to_owned).collect(),
+                members: p[3]
+                    .split(',')
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
             })
         })
         .collect();
@@ -52,7 +56,11 @@ pub fn parse(passwd: &str, group: &str) -> (Vec<LinuxUser>, Vec<LinuxGroup>) {
             let name = p[0].to_string();
             let uid: u32 = p[2].parse().ok()?;
             let gid: u32 = p[3].parse().ok()?;
-            let mut gs: Vec<String> = groups.iter().filter(|g| g.members.contains(&name) || g.gid == gid).map(|g| g.name.clone()).collect();
+            let mut gs: Vec<String> = groups
+                .iter()
+                .filter(|g| g.members.contains(&name) || g.gid == gid)
+                .map(|g| g.name.clone())
+                .collect();
             gs.dedup();
             Some(LinuxUser {
                 system: uid != 0 && (uid < 1000 || uid == 65534),
@@ -70,12 +78,24 @@ pub fn parse(passwd: &str, group: &str) -> (Vec<LinuxUser>, Vec<LinuxGroup>) {
 }
 
 pub async fn list(s: &ServerSession) -> AppResult<(Vec<LinuxUser>, Vec<LinuxGroup>)> {
-    let pw = s.exec("getent passwd", ExecOptions::timeout(20)).await?.check()?;
-    let gr = s.exec("getent group", ExecOptions::timeout(20)).await?.check()?;
+    let pw = s
+        .exec("getent passwd", ExecOptions::timeout(20))
+        .await?
+        .check()?;
+    let gr = s
+        .exec("getent group", ExecOptions::timeout(20))
+        .await?
+        .check()?;
     Ok(parse(&pw.stdout, &gr.stdout))
 }
 
-pub async fn create(s: &ServerSession, name: &str, shell: Option<&str>, create_home: bool, groups: &[String]) -> AppResult<()> {
+pub async fn create(
+    s: &ServerSession,
+    name: &str,
+    shell: Option<&str>,
+    create_home: bool,
+    groups: &[String],
+) -> AppResult<()> {
     validate::identifier("kullanıcı", name)?;
     let mut a: Vec<String> = Vec::new();
     if create_home {
@@ -92,34 +112,47 @@ pub async fn create(s: &ServerSession, name: &str, shell: Option<&str>, create_h
         a.extend(["-G".into(), groups.join(",")]);
     }
     a.push(name.into());
-    s.exec_privileged(&cmd("useradd", &a), ExecOptions::timeout(60)).await?.check()?;
+    s.exec_privileged(&cmd("useradd", &a), ExecOptions::timeout(60))
+        .await?
+        .check()?;
     Ok(())
 }
 
 pub async fn delete(s: &ServerSession, name: &str, remove_home: bool) -> AppResult<()> {
     validate::identifier("kullanıcı", name)?;
     if name == "root" || name == s.username {
-        return Err(AppError::Validation("root veya bağlı olduğunuz kullanıcı silinemez".into()));
+        return Err(AppError::Validation(
+            "root veya bağlı olduğunuz kullanıcı silinemez".into(),
+        ));
     }
     let mut a = vec![];
     if remove_home {
         a.push("-r");
     }
     a.push(name);
-    s.exec_privileged(&cmd("userdel", &a), ExecOptions::timeout(60)).await?.check()?;
+    s.exec_privileged(&cmd("userdel", &a), ExecOptions::timeout(60))
+        .await?
+        .check()?;
     Ok(())
 }
 
 pub async fn add_to_group(s: &ServerSession, user: &str, group: &str) -> AppResult<()> {
     validate::identifier("kullanıcı", user)?;
     validate::identifier("grup", group)?;
-    s.exec_privileged(&cmd("usermod", &["-aG", group, user]), ExecOptions::timeout(60)).await?.check()?;
+    s.exec_privileged(
+        &cmd("usermod", &["-aG", group, user]),
+        ExecOptions::timeout(60),
+    )
+    .await?
+    .check()?;
     Ok(())
 }
 
 pub async fn create_group(s: &ServerSession, name: &str) -> AppResult<()> {
     validate::identifier("grup", name)?;
-    s.exec_privileged(&cmd("groupadd", &[name]), ExecOptions::timeout(60)).await?.check()?;
+    s.exec_privileged(&cmd("groupadd", &[name]), ExecOptions::timeout(60))
+        .await?
+        .check()?;
     Ok(())
 }
 

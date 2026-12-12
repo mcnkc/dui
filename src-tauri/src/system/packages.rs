@@ -15,7 +15,13 @@ pub struct PackageUpdate {
 }
 
 fn valid_pkg(name: &str) -> AppResult<()> {
-    if name.is_empty() || name.len() > 128 || name.starts_with('-') || !name.chars().all(|c| c.is_ascii_alphanumeric() || "._+-:@".contains(c)) {
+    if name.is_empty()
+        || name.len() > 128
+        || name.starts_with('-')
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._+-:@".contains(c))
+    {
         return Err(AppError::Validation(format!("geçersiz paket adı: {name}")));
     }
     Ok(())
@@ -41,8 +47,15 @@ pub fn parse_updates(pm: &str, out: &str) -> Vec<PackageUpdate> {
             .filter_map(|l| {
                 let name = l.split('/').next()?.to_string();
                 let available = l.split_whitespace().nth(1)?.to_string();
-                let current = l.split("upgradable from: ").nth(1).map(|v| v.trim_end_matches(']').to_string());
-                Some(PackageUpdate { name, current, available })
+                let current = l
+                    .split("upgradable from: ")
+                    .nth(1)
+                    .map(|v| v.trim_end_matches(']').to_string());
+                Some(PackageUpdate {
+                    name,
+                    current,
+                    available,
+                })
             })
             .collect(),
         "dnf" | "yum" => out
@@ -52,7 +65,11 @@ pub fn parse_updates(pm: &str, out: &str) -> Vec<PackageUpdate> {
                 if p.len() != 3 || !p[0].contains('.') {
                     return None;
                 }
-                Some(PackageUpdate { name: p[0].rsplit_once('.').map(|x| x.0).unwrap_or(p[0]).into(), current: None, available: p[1].into() })
+                Some(PackageUpdate {
+                    name: p[0].rsplit_once('.').map(|x| x.0).unwrap_or(p[0]).into(),
+                    current: None,
+                    available: p[1].into(),
+                })
             })
             .collect(),
         "pacman" => out
@@ -62,10 +79,22 @@ pub fn parse_updates(pm: &str, out: &str) -> Vec<PackageUpdate> {
                 if p.len() < 4 {
                     return None;
                 }
-                Some(PackageUpdate { name: p[0].into(), current: Some(p[1].into()), available: p[3].into() })
+                Some(PackageUpdate {
+                    name: p[0].into(),
+                    current: Some(p[1].into()),
+                    available: p[3].into(),
+                })
             })
             .collect(),
-        _ => out.lines().filter(|l| !l.trim().is_empty()).map(|l| PackageUpdate { name: l.trim().into(), current: None, available: String::new() }).collect(),
+        _ => out
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| PackageUpdate {
+                name: l.trim().into(),
+                current: None,
+                available: String::new(),
+            })
+            .collect(),
     }
 }
 
@@ -86,19 +115,30 @@ pub async fn check_updates(s: &ServerSession, pm: &str) -> AppResult<Vec<Package
     Ok(parse_updates(pm, &out.stdout))
 }
 
-pub async fn operate(s: &ServerSession, pm: &str, op: &str, packages: &[String]) -> AppResult<String> {
+pub async fn operate(
+    s: &ServerSession,
+    pm: &str,
+    op: &str,
+    packages: &[String],
+) -> AppResult<String> {
     let pm = manager(pm)?;
     for p in packages {
         valid_pkg(p)?;
     }
-    let names = packages.iter().map(|p| quote(p)).collect::<Vec<_>>().join(" ");
+    let names = packages
+        .iter()
+        .map(|p| quote(p))
+        .collect::<Vec<_>>()
+        .join(" ");
     if op != "upgrade-all" && packages.is_empty() {
         return Err(AppError::Validation("paket seçilmedi".into()));
     }
     let script = match (pm, op) {
         ("apt", "install") => format!("DEBIAN_FRONTEND=noninteractive apt-get install -y {names}"),
         ("apt", "remove") => format!("DEBIAN_FRONTEND=noninteractive apt-get remove -y {names}"),
-        ("apt", "upgrade") => format!("DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade {names}"),
+        ("apt", "upgrade") => {
+            format!("DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade {names}")
+        }
         ("apt", "upgrade-all") => "DEBIAN_FRONTEND=noninteractive apt-get upgrade -y".into(),
         ("dnf" | "yum", "install") => format!("{pm} install -y {names}"),
         ("dnf" | "yum", "remove") => format!("{pm} remove -y {names}"),
@@ -116,10 +156,25 @@ pub async fn operate(s: &ServerSession, pm: &str, op: &str, packages: &[String])
         ("apk", "remove") => format!("apk del {names}"),
         ("apk", "upgrade") => format!("apk upgrade {names}"),
         ("apk", "upgrade-all") => "apk upgrade".into(),
-        _ => return Err(AppError::Validation(format!("bilinmeyen paket işlemi: {op}"))),
+        _ => {
+            return Err(AppError::Validation(format!(
+                "bilinmeyen paket işlemi: {op}"
+            )))
+        }
     };
-    let out = s.exec_privileged(&script, ExecOptions::timeout(1800)).await?.check()?;
-    Ok(out.stdout.chars().rev().take(8000).collect::<String>().chars().rev().collect())
+    let out = s
+        .exec_privileged(&script, ExecOptions::timeout(1800))
+        .await?
+        .check()?;
+    Ok(out
+        .stdout
+        .chars()
+        .rev()
+        .take(8000)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect())
 }
 
 pub async fn search(s: &ServerSession, pm: &str, query: &str) -> AppResult<String> {
