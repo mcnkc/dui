@@ -1,6 +1,7 @@
 //! Google Gemini provider (generateContent + function calling).
 
 use super::provider::{parse_content, AiProvider, ModelTurn, ToolDeclaration};
+use super::stream::{Assembler, SseParser};
 use crate::core::error::{AppError, AppResult};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -138,6 +139,157 @@ impl Gemini {
     }
 }
 
+/// Request body for a chat turn (shared by the streaming and non-streaming calls).
+fn chat_body(system: &str, contents: &[Value], tools: &[ToolDeclaration]) -> Value {
+    use std::sync::atomic::Ordering;
+    let mut body = json!({
+        "systemInstruction": { "parts": [{ "text": system }] },
+        "contents": contents,
+        "tools": [{ "functionDeclarations": tools }],
+        "toolConfig": { "functionCallingConfig": { "mode": "AUTO" } },
+        "generationConfig": { "temperature": 0.2 }
+    });
+    // Thinking adds seconds per turn; tool selection here does not need it.
+    // Gemini 3 takes thinkingLevel; "minimal" is the fastest the Lite models accept.
+    if !NO_THINKING_CONFIG.load(Ordering::Relaxed) {
+        body["generationConfig"]["thinkingConfig"] = json!({ "thinkingLevel": "minimal" });
+    }
+    body
+}
+
+/// Some models reject a thinking level with a bare "invalid argument", so any 400 while
+/// thinkingConfig is set is retried once without it. Returns true when it was dropped.
+fn drop_thinking_on_400(status: u16, body: &mut Value) -> bool {
+    use std::sync::atomic::Ordering;
+    if status == 400 && body["generationConfig"].get("thinkingConfig").is_some() {
+        // This model cannot turn thinking off: retry with its default.
+        NO_THINKING_CONFIG.store(true, Ordering::Relaxed);
+        if let Some(g) = body["generationConfig"].as_object_mut() {
+            g.remove("thinkingConfig");
+        }
+        return true;
+    }
+    false
+}
+
+fn api_error(status: u16, v: &Value) -> AppError {
+    let msg = v["error"]["message"].as_str().unwrap_or("bilinmeyen hata");
+    // "invalid argument" alone is useless: append which field Google rejected.
+    let detail: Vec<String> = v["error"]["details"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|d| d["fieldViolations"].as_array().cloned().unwrap_or_default())
+        .filter_map(|f| {
+            let field = f["field"].as_str().unwrap_or("");
+            let desc = f["description"].as_str().unwrap_or("");
+            (!field.is_empty() || !desc.is_empty()).then(|| format!("{field}: {desc}"))
+        })
+        .collect();
+    log::warn!("Gemini {status} yanıtı: {v}");
+    let extra = if detail.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", detail.join("; "))
+    };
+    AppError::Ai(format!("Gemini {status}: {msg}{extra}"))
+}
+
+fn empty_answer(finish: Option<&str>, block: Option<&str>) -> AppError {
+    let reason = finish.or(block).unwrap_or("boş yanıt");
+    AppError::Ai(format!("model yanıt üretmedi ({reason})"))
+}
+
+impl Gemini {
+    /// Streaming chat turn (`streamGenerateContent?alt=sse`). `on_text` receives visible
+    /// text as it arrives. The returned content has the same structure as `generate`.
+    /// If the stream fails before any text was shown, falls back to `generate`, which
+    /// keeps the usual retry behaviour.
+    pub async fn generate_stream<F: FnMut(&str) + Send>(
+        &self,
+        system: &str,
+        contents: &[Value],
+        tools: &[ToolDeclaration],
+        mut on_text: F,
+    ) -> AppResult<ModelTurn> {
+        let mut shown = false;
+        match self
+            .stream_once(system, contents, tools, &mut on_text, &mut shown)
+            .await
+        {
+            Ok(t) => Ok(t),
+            Err(e) if !shown => {
+                log::warn!("Gemini akışı başarısız, normal isteğe dönülüyor: {e}");
+                self.generate(system, contents, tools).await
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn stream_once<F: FnMut(&str) + Send>(
+        &self,
+        system: &str,
+        contents: &[Value],
+        tools: &[ToolDeclaration],
+        on_text: &mut F,
+        shown: &mut bool,
+    ) -> AppResult<ModelTurn> {
+        let mut body = chat_body(system, contents, tools);
+        let url = format!("{BASE}/models/{}:streamGenerateContent?alt=sse", self.model);
+        let mut res = loop {
+            let res = self
+                .client
+                .post(&url)
+                .header("x-goog-api-key", &self.api_key)
+                .json(&body)
+                .send()
+                .await?;
+            let status = res.status().as_u16();
+            if res.status().is_success() {
+                break res;
+            }
+            let v: Value = res.json().await.unwrap_or(Value::Null);
+            if drop_thinking_on_400(status, &mut body) {
+                continue;
+            }
+            return Err(api_error(status, &v));
+        };
+        let mut parser = SseParser::default();
+        let mut asm = Assembler::default();
+        let mut handle = |data: String, asm: &mut Assembler| -> AppResult<()> {
+            let chunk: Value = serde_json::from_str(&data)
+                .map_err(|e| AppError::Ai(format!("akış parçası çözümlenemedi: {e}")))?;
+            if chunk.get("error").is_some() {
+                let code = chunk["error"]["code"].as_u64().unwrap_or(500) as u16;
+                return Err(api_error(code, &chunk));
+            }
+            let delta = asm.push(&chunk);
+            if !delta.is_empty() {
+                *shown = true;
+                on_text(&delta);
+            }
+            Ok(())
+        };
+        while let Some(bytes) = res.chunk().await? {
+            for data in parser.push(&bytes) {
+                handle(data, &mut asm)?;
+            }
+        }
+        if let Some(data) = parser.finish() {
+            handle(data, &mut asm)?;
+        }
+        let content = asm.content().ok_or_else(|| {
+            empty_answer(asm.finish_reason.as_deref(), asm.block_reason.as_deref())
+        })?;
+        let (text, calls) = parse_content(&content);
+        Ok(ModelTurn {
+            content,
+            text,
+            calls,
+        })
+    }
+}
+
 impl AiProvider for Gemini {
     async fn generate(
         &self,
@@ -145,19 +297,7 @@ impl AiProvider for Gemini {
         contents: &[Value],
         tools: &[ToolDeclaration],
     ) -> AppResult<ModelTurn> {
-        use std::sync::atomic::Ordering;
-        let mut body = json!({
-            "systemInstruction": { "parts": [{ "text": system }] },
-            "contents": contents,
-            "tools": [{ "functionDeclarations": tools }],
-            "toolConfig": { "functionCallingConfig": { "mode": "AUTO" } },
-            "generationConfig": { "temperature": 0.2 }
-        });
-        // Thinking adds seconds per turn; tool selection here does not need it.
-        // Gemini 3 takes thinkingLevel; "minimal" is the fastest the Lite models accept.
-        if !NO_THINKING_CONFIG.load(Ordering::Relaxed) {
-            body["generationConfig"]["thinkingConfig"] = json!({ "thinkingLevel": "minimal" });
-        }
+        let mut body = chat_body(system, contents, tools);
         let url = format!("{BASE}/models/{}:generateContent", self.model);
         let mut attempt = 0;
         loop {
@@ -175,50 +315,20 @@ impl AiProvider for Gemini {
                 tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
                 continue;
             }
-            // Some models reject a thinking level with a bare "invalid argument", so any 400
-            // while thinkingConfig is set is retried once without it.
-            if status.as_u16() == 400 && body["generationConfig"].get("thinkingConfig").is_some() {
-                // This model cannot turn thinking off: retry with its default.
-                NO_THINKING_CONFIG.store(true, Ordering::Relaxed);
-                if let Some(g) = body["generationConfig"].as_object_mut() {
-                    g.remove("thinkingConfig");
-                }
+            if drop_thinking_on_400(status.as_u16(), &mut body) {
                 attempt -= 1;
                 continue;
             }
             if !status.is_success() {
-                let msg = v["error"]["message"].as_str().unwrap_or("bilinmeyen hata");
-                // "invalid argument" alone is useless: append which field Google rejected.
-                let detail: Vec<String> = v["error"]["details"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|d| d["fieldViolations"].as_array().cloned().unwrap_or_default())
-                    .filter_map(|f| {
-                        let field = f["field"].as_str().unwrap_or("");
-                        let desc = f["description"].as_str().unwrap_or("");
-                        (!field.is_empty() || !desc.is_empty()).then(|| format!("{field}: {desc}"))
-                    })
-                    .collect();
-                log::warn!("Gemini {} yanıtı: {v}", status.as_u16());
-                let extra = if detail.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({})", detail.join("; "))
-                };
-                return Err(AppError::Ai(format!(
-                    "Gemini {}: {msg}{extra}",
-                    status.as_u16()
-                )));
+                return Err(api_error(status.as_u16(), &v));
             }
             let cand = &v["candidates"][0];
             let content = cand["content"].clone();
             if content.is_null() {
-                let reason = cand["finishReason"]
-                    .as_str()
-                    .or(v["promptFeedback"]["blockReason"].as_str())
-                    .unwrap_or("boş yanıt");
-                return Err(AppError::Ai(format!("model yanıt üretmedi ({reason})")));
+                return Err(empty_answer(
+                    cand["finishReason"].as_str(),
+                    v["promptFeedback"]["blockReason"].as_str(),
+                ));
             }
             let mut content = content;
             if content.get("role").is_none() {

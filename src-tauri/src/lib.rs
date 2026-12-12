@@ -5,6 +5,7 @@ pub mod commands;
 pub mod core;
 pub mod database;
 pub mod deployment;
+pub mod desktop;
 pub mod models;
 pub mod monitoring;
 pub mod network;
@@ -24,6 +25,7 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -58,9 +60,15 @@ pub fn run() {
                 logs,
                 ops: Default::default(),
             });
+            desktop::setup(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if desktop::hide_on_close(window) {
+                    api.prevent_close();
+                }
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<AppState>();
                 let conn = state.conn.clone();
@@ -183,6 +191,8 @@ pub fn run() {
             commands::deploy::deployment_run,
             commands::deploy::deployment_cancel,
             commands::deploy::deployment_runs,
+            commands::deploy::deployment_rollback,
+            commands::deploy::deployment_releases,
             commands::deploy::git_branches,
             commands::ai::ai_status,
             commands::ai::ai_set_key,
@@ -194,6 +204,9 @@ pub fn run() {
             commands::ai::ai_transcript,
             commands::ai::ai_conversation_delete,
             commands::ai::ai_running,
+            commands::ai::ai_undo,
+            commands::ai::ai_notes_get,
+            commands::ai::ai_notes_set,
         ])
         .run(tauri::generate_context!())
         .expect("DUI başlatılamadı");

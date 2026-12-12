@@ -16,7 +16,8 @@ export function RunHistory({
 }: {
   deploymentId: string;
   running: boolean;
-  onRollback: (r: DeploymentRun) => void;
+  /** In-place layout only (release layout rolls back from the releases list). */
+  onRollback?: (r: DeploymentRun) => void;
   onAnalyze: (r: DeploymentRun) => void;
 }) {
   const { data, isLoading, error, refetch } = useQuery({
@@ -51,7 +52,8 @@ export function RunHistory({
           <tbody>
             {data.map((r) => {
               const st = RUN_STATUS[r.status] ?? { label: r.status, cls: "" };
-              const canRollback = r.status === "success" && !!r.commitHash && r.id !== latestOk;
+              const canRollback =
+                !!onRollback && r.status === "success" && !!r.commitHash && r.id !== latestOk;
               return (
                 <tr
                   key={r.id}
@@ -69,7 +71,7 @@ export function RunHistory({
                       <Button
                         icon={<RotateCcw />}
                         disabled={running}
-                        onClick={() => onRollback(r)}
+                        onClick={() => onRollback?.(r)}
                         title={`${shortHash(r.commitHash)} sürümüne geri dön`}
                       >
                         Geri al

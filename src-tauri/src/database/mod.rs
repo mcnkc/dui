@@ -149,6 +149,7 @@ mod tests {
             env: Default::default(),
             health_url: None,
             keep_releases: 3,
+            layout: "releases".into(),
             created_at: String::new(),
             updated_at: String::new(),
         };

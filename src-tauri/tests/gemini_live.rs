@@ -141,3 +141,109 @@ async fn review_scores() {
         );
     }
 }
+
+fn part_shape(content: &serde_json::Value) -> Vec<String> {
+    content["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            let mut keys: Vec<&str> = p
+                .as_object()
+                .map(|o| o.keys().map(String::as_str).collect())
+                .unwrap_or_default();
+            keys.sort();
+            keys.join("+")
+        })
+        .collect()
+}
+
+/// Streaming (`streamGenerateContent?alt=sse`): tool call round trip. The assembled content
+/// must have the same part structure as the non-streaming answer and replay correctly.
+#[tokio::test]
+#[ignore = "needs the Gemini key stored by the app"]
+async fn gemini_stream_tool_round_trip() {
+    use dui_lib::ai::provider::function_responses;
+    let key = secrets::get(secrets::GEMINI_ACCOUNT)
+        .unwrap()
+        .expect("no key");
+    let g = Gemini::new(key.clone(), Gemini::resolve_model(&key).await.unwrap());
+    let tools = declarations();
+    let sys = "Sen DUI AI'sın. Sunucu bilgisini araçlarla al, sonra kısaca Türkçe cevap ver.";
+    let mut contents = vec![user_text("Sunucunun disk kullanımı ne durumda?")];
+
+    // Same request without streaming, for a structural comparison.
+    let t = std::time::Instant::now();
+    let plain = g.generate(sys, &contents, &tools).await.expect("plain");
+    println!(
+        "plain turn1 {} ms shape={:?}",
+        t.elapsed().as_millis(),
+        part_shape(&plain.content)
+    );
+
+    let t = std::time::Instant::now();
+    let mut deltas = Vec::new();
+    let first = g
+        .generate_stream(sys, &contents, &tools, |d| deltas.push(d.to_string()))
+        .await
+        .expect("stream turn 1");
+    println!(
+        "stream turn1 {} ms deltas={} calls={:?} shape={:?}",
+        t.elapsed().as_millis(),
+        deltas.len(),
+        first.calls.iter().map(|c| &c.name).collect::<Vec<_>>(),
+        part_shape(&first.content)
+    );
+    assert!(!first.calls.is_empty(), "expected a tool call");
+    assert_eq!(deltas.concat(), first.text);
+    assert_eq!(first.content["role"], "model");
+    let call_shape = |c: &serde_json::Value| -> Vec<String> {
+        part_shape(c)
+            .into_iter()
+            .filter(|s| s.contains("functionCall"))
+            .collect()
+    };
+    if plain.calls.len() == first.calls.len() {
+        assert_eq!(call_shape(&plain.content), call_shape(&first.content));
+    }
+
+    contents.push(first.content.clone());
+    let fake = serde_json::json!({ "disks": [{ "mount": "/", "size": "58G", "used": "30G", "usePercent": 52 }] });
+    contents.push(function_responses(
+        first
+            .calls
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone(), fake.clone()))
+            .collect(),
+    ));
+    let t = std::time::Instant::now();
+    let mut deltas = Vec::new();
+    let mut first_delta_ms = None;
+    let second = g
+        .generate_stream(sys, &contents, &tools, |d| {
+            first_delta_ms.get_or_insert(t.elapsed().as_millis());
+            deltas.push(d.to_string());
+        })
+        .await
+        .expect("stream turn 2");
+    println!(
+        "stream turn2 {} ms first-delta {:?} ms deltas={} calls={} shape={:?} text={:?}",
+        t.elapsed().as_millis(),
+        first_delta_ms,
+        deltas.len(),
+        second.calls.len(),
+        part_shape(&second.content),
+        second.text.trim()
+    );
+    assert_eq!(deltas.concat(), second.text);
+    assert!(!second.text.trim().is_empty(), "expected a text answer");
+
+    // The assembled history replays: a third turn on top of it must be accepted.
+    contents.push(second.content.clone());
+    contents.push(user_text("Teşekkürler, tek kelimeyle onayla."));
+    let third = g
+        .generate_stream(sys, &contents, &tools, |_| {})
+        .await
+        .expect("replay of streamed history");
+    println!("turn3 text={:?}", third.text.trim());
+}

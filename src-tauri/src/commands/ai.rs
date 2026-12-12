@@ -72,3 +72,28 @@ pub async fn ai_conversation_delete(state: State<'_>, conversation_id: String) -
 pub async fn ai_running(state: State<'_>, conversation_id: String) -> AppResult<bool> {
     Ok(state.ai.is_running(&conversation_id))
 }
+
+/// Undo an AI file change. `force` overrides the "changed since the AI wrote it" check.
+#[tauri::command]
+pub async fn ai_undo(
+    state: State<'_>,
+    backup_id: String,
+    force: bool,
+) -> AppResult<crate::ai::tools::BackupView> {
+    state.ai.undo(&backup_id, force).await
+}
+
+#[tauri::command]
+pub async fn ai_notes_get(state: State<'_>, server_id: String) -> AppResult<String> {
+    state.db.with(|c| repo::notes_get(c, &server_id))
+}
+
+/// Replace the notes with the user's edited text (empty clears them).
+#[tauri::command]
+pub async fn ai_notes_set(
+    state: State<'_>,
+    server_id: String,
+    content: String,
+) -> AppResult<String> {
+    crate::ai::notes::set_by_user(&state.db, &server_id, &content)
+}

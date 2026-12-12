@@ -3,6 +3,7 @@ import {
   ArrowUp,
   History,
   KeyRound,
+  NotebookPen,
   Paperclip,
   PanelRightClose,
   Plus,
@@ -21,6 +22,7 @@ import { aiApi } from "@/services/ai";
 import { useAi } from "@/stores/ai";
 import { toast } from "@/stores/toast";
 import { useUi } from "@/stores/ui";
+import { NotesDialog } from "./NotesDialog";
 import { Transcript } from "./Transcript";
 
 const MODE_HINT = {
@@ -37,6 +39,7 @@ export function AiPanel() {
   const { conversationId, items, running, thinking, error, attachment, draft } = useAi();
   const { setConversation, addUser, setAttachment, setDraft, setRunning } = useAi.getState();
   const [histOpen, setHistOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const msgsRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
 
@@ -115,6 +118,15 @@ export function AiPanel() {
           </button>
           <button
             className="ib"
+            title="Sunucu notları (AI hafızası)"
+            aria-label="Sunucu notları"
+            disabled={!server}
+            onClick={() => setNotesOpen(true)}
+          >
+            <NotebookPen />
+          </button>
+          <button
+            className="ib"
             title="Yeni sohbet"
             aria-label="Yeni sohbet"
             onClick={() => setConversation(null, [])}
@@ -125,6 +137,14 @@ export function AiPanel() {
             <PanelRightClose />
           </button>
         </div>
+        {server && (
+          <NotesDialog
+            serverId={server.id}
+            serverName={server.name}
+            open={notesOpen}
+            onOpenChange={setNotesOpen}
+          />
+        )}
         {histOpen && (
           <div className="hist">
             {convs.length === 0 && <div className="p-2 text-t3">Henüz sohbet yok</div>}

@@ -191,8 +191,16 @@ pub struct Deployment {
     pub env: std::collections::BTreeMap<String, String>,
     pub health_url: Option<String>,
     pub keep_releases: u32,
+    /// `inplace` (legacy: `directory` is a git checkout updated in place) or `releases`
+    /// (`directory/releases/<name>` + `directory/current` symlink). Fixed at creation.
+    #[serde(default = "default_layout")]
+    pub layout: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+fn default_layout() -> String {
+    "releases".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

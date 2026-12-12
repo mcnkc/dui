@@ -41,6 +41,9 @@ pub struct ConnStatus {
 }
 
 type ConnectHook = Box<dyn Fn(String) + Send + Sync>;
+/// Called with (server id, reason) when a live connection is lost for good
+/// (dropped without auto-reconnect, or auto-reconnect gave up / was refused).
+type LostHook = Box<dyn Fn(String, String) + Send + Sync>;
 
 pub struct ConnectionManager {
     db: Arc<Db>,
@@ -51,6 +54,7 @@ pub struct ConnectionManager {
     /// Servers the user explicitly disconnected; suppresses auto-reconnect.
     manual_disconnect: StdMutex<HashSet<String>>,
     on_connected: StdMutex<Vec<ConnectHook>>,
+    on_lost: StdMutex<Vec<LostHook>>,
 }
 
 impl ConnectionManager {
@@ -63,12 +67,29 @@ impl ConnectionManager {
             connecting: tokio::sync::Mutex::new(HashSet::new()),
             manual_disconnect: StdMutex::new(HashSet::new()),
             on_connected: StdMutex::new(Vec::new()),
+            on_lost: StdMutex::new(Vec::new()),
         })
     }
 
     pub fn on_connected(&self, hook: ConnectHook) {
         if let Ok(mut v) = self.on_connected.lock() {
             v.push(hook);
+        }
+    }
+
+    pub fn on_lost(&self, hook: LostHook) {
+        if let Ok(mut v) = self.on_lost.lock() {
+            v.push(hook);
+        }
+    }
+
+    /// Mark a connection as lost (not user-initiated) and notify `on_lost` hooks.
+    fn set_lost(&self, server_id: &str, state: ConnState, reason: String) {
+        self.set_status(server_id, state, None, Some(reason.clone()));
+        if let Ok(hooks) = self.on_lost.lock() {
+            for h in hooks.iter() {
+                h(server_id.to_string(), reason.clone());
+            }
         }
     }
 
@@ -316,12 +337,20 @@ impl ConnectionManager {
                     .with(|c| servers::get(c, &server_id))
                     .map(|p| p.auto_reconnect)
                     .unwrap_or(false);
-                if manual || !auto {
+                if manual {
                     mgr.set_status(
                         &server_id,
                         ConnState::Disconnected,
                         None,
                         Some("Bağlantı kesildi".into()),
+                    );
+                    return;
+                }
+                if !auto {
+                    mgr.set_lost(
+                        &server_id,
+                        ConnState::Disconnected,
+                        "Bağlantı kesildi".into(),
                     );
                     return;
                 }
@@ -359,17 +388,16 @@ impl ConnectionManager {
                     | AppError::HostKeyUnknown(_)
                     | AppError::AuthFailed(_)),
                 ) => {
-                    self.set_status(&server_id, ConnState::Error, None, Some(e.to_string()));
+                    self.set_lost(&server_id, ConnState::Error, e.to_string());
                     return;
                 }
                 Err(e) => log::warn!("yeniden bağlanma denemesi {attempt} başarısız: {e}"),
             }
         }
-        self.set_status(
+        self.set_lost(
             &server_id,
             ConnState::Disconnected,
-            None,
-            Some("Yeniden bağlanılamadı".into()),
+            "Yeniden bağlanılamadı".into(),
         );
     }
 

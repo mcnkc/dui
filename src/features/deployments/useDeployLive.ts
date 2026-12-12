@@ -73,6 +73,11 @@ export function useDeployLive() {
       });
       if (e.type === "started" || e.type === "finished")
         qc.invalidateQueries({ queryKey: ["deploy-runs", e.deploymentId] });
+      // Release list is server-scoped: key is [serverId, "deploy-releases", deploymentId].
+      if (e.type === "finished")
+        qc.invalidateQueries({
+          predicate: (q) => q.queryKey[1] === "deploy-releases" && q.queryKey[2] === e.deploymentId,
+        });
     },
     [qc],
   );

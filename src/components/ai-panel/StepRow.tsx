@@ -6,6 +6,7 @@ import { errorMessage } from "@/lib/ipc";
 import { aiApi } from "@/services/ai";
 import { toast } from "@/stores/toast";
 import type { StepReview, StepView } from "@/types";
+import { UndoButton } from "./UndoButton";
 
 const ICON: Record<string, { cls: string; icon: React.ReactNode }> = {
   done: { cls: "done", icon: <Check /> },
@@ -75,6 +76,7 @@ export function StepRow({ step }: { step: StepView }) {
           (step.review.verdict !== "safe" || step.review.failed) && (
             <ReviewNote review={step.review} compact />
           )}
+        <UndoButton step={step} />
         {step.status === "denied" && <code>Reddedildi · hiçbir şey değişmedi</code>}
         {step.status === "blocked" && (
           <code className="!text-err">DUI güvenlik nedeniyle engelledi: {step.reasons.join(", ")}</code>

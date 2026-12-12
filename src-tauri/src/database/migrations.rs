@@ -119,6 +119,32 @@ const MIGRATIONS: &[&str] = &[
         finished_at TEXT
     );
     "#,
+    // v2 — AI per-server notes + local backups of files the AI changed (undo)
+    r#"
+    CREATE TABLE ai_notes (
+        server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+        content TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE ai_file_backups (
+        id TEXT PRIMARY KEY,
+        server_id TEXT NOT NULL,
+        conversation_id TEXT,
+        step_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        existed INTEGER NOT NULL,
+        content TEXT,
+        skipped_reason TEXT,
+        prev_size INTEGER NOT NULL DEFAULT 0,
+        ai_sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        restored_at TEXT
+    );
+    CREATE INDEX ai_file_backups_step ON ai_file_backups(step_id);
+    CREATE INDEX ai_file_backups_created ON ai_file_backups(created_at);
+    "#,
+    // v3 — release-based deployments; existing rows keep the legacy in-place layout
+    "ALTER TABLE deployments ADD COLUMN layout TEXT NOT NULL DEFAULT 'inplace';",
 ];
 
 pub fn run(conn: &Connection) -> AppResult<()> {

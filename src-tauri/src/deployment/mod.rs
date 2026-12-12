@@ -1,5 +1,13 @@
 //! Git-based deployment pipelines: fetch → env → install → build → PM2 → health check,
-//! with logged history and rollback to the previously deployed commit.
+//! with logged history and rollback.
+//!
+//! Two layouts exist (column `deployments.layout`):
+//! - `inplace` (legacy): `directory` is a git checkout updated in place; rollback resets it
+//!   to an earlier commit. Kept unchanged for deployments created before v3.
+//! - `releases`: one fresh checkout per deploy under `directory/releases/`, switched
+//!   atomically via the `directory/current` symlink (see [`releases`]).
+
+pub mod releases;
 
 use crate::core::audit::{self, Audit};
 use crate::core::error::{AppError, AppResult};
@@ -37,6 +45,22 @@ pub fn validate_deployment(d: &Deployment) -> AppResult<()> {
         return Err(AppError::Validation("geçersiz dal adı".into()));
     }
     let dir = validate::normalize_remote(&d.directory)?;
+    match d.layout.as_str() {
+        releases::LAYOUT_INPLACE => {}
+        releases::LAYOUT_RELEASES => {
+            if dir != d.directory {
+                return Err(AppError::Validation(format!(
+                    "dağıtım dizini normalleştirilmiş mutlak bir yol olmalı (ör. {dir})"
+                )));
+            }
+            if !(1..=50).contains(&d.keep_releases) {
+                return Err(AppError::Validation(
+                    "saklanacak sürüm sayısı 1–50 olmalı".into(),
+                ));
+            }
+        }
+        _ => return Err(AppError::Validation("geçersiz dağıtım düzeni".into())),
+    }
     if validate::is_protected_path(&dir) {
         return Err(AppError::Validation(
             "dağıtım dizini bir sistem dizini olamaz".into(),
@@ -96,10 +120,22 @@ impl Runner<'_> {
     }
 
     async fn sh(&self, label: &str, script: &str, timeout: u64) -> AppResult<String> {
+        self.sh_opts(label, script, timeout, true).await
+    }
+
+    /// Like [`Runner::sh`]; with `cancellable == false` the command ignores the run's
+    /// cancellation token (used for recovery steps that must finish, e.g. switching back).
+    async fn sh_opts(
+        &self,
+        label: &str,
+        script: &str,
+        timeout: u64,
+        cancellable: bool,
+    ) -> AppResult<String> {
         self.step(label, "running");
         self.log(&format!("\n▸ {label}\n$ {script}\n"));
         let opts = ExecOptions {
-            cancel: Some(self.cancel.clone()),
+            cancel: cancellable.then(|| self.cancel.clone()),
             ..ExecOptions::timeout(timeout)
         };
         let out = self.session.exec(&login_shell(script), opts).await;
@@ -140,7 +176,84 @@ pub async fn run(
     cancel: CancellationToken,
 ) -> AppResult<String> {
     let d = db.with(|c| repo::get(c, &deployment_id))?;
+    let action = match (d.layout.as_str(), rollback_to) {
+        (releases::LAYOUT_RELEASES, Some(r)) => Action::RollbackRelease(Some(r)),
+        (_, Some(c)) => Action::RollbackCommit(c),
+        (_, None) => Action::Deploy,
+    };
+    start(conn, db, emitter, d, action, cancel).await
+}
+
+/// Roll a release-layout deployment back to `release` (default: the one before the active).
+pub async fn rollback_release(
+    conn: Arc<ConnectionManager>,
+    db: Arc<Db>,
+    emitter: SharedEmitter,
+    deployment_id: String,
+    release: Option<String>,
+    cancel: CancellationToken,
+) -> AppResult<String> {
+    let d = db.with(|c| repo::get(c, &deployment_id))?;
+    if d.layout != releases::LAYOUT_RELEASES {
+        return Err(AppError::Validation(
+            "bu dağıtım sürüm düzenini kullanmıyor".into(),
+        ));
+    }
+    start(
+        conn,
+        db,
+        emitter,
+        d,
+        Action::RollbackRelease(release),
+        cancel,
+    )
+    .await
+}
+
+enum Action {
+    Deploy,
+    /// In-place layout: `git reset --hard <commit>`.
+    RollbackCommit(String),
+    /// Release layout: switch `current` to the named release (None = previous one).
+    RollbackRelease(Option<String>),
+}
+
+/// Deployments with a run in progress (one run per deployment at a time).
+static RUNNING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+struct RunningGuard(String);
+
+impl RunningGuard {
+    fn acquire(id: &str) -> AppResult<Self> {
+        let mut m = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        if m.iter().any(|x| x == id) {
+            return Err(AppError::Validation(
+                "bu dağıtım için zaten çalışan bir işlem var".into(),
+            ));
+        }
+        m.push(id.to_string());
+        Ok(Self(id.to_string()))
+    }
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        let mut m = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|x| x != &self.0);
+    }
+}
+
+async fn start(
+    conn: Arc<ConnectionManager>,
+    db: Arc<Db>,
+    emitter: SharedEmitter,
+    d: Deployment,
+    action: Action,
+    cancel: CancellationToken,
+) -> AppResult<String> {
     validate_deployment(&d)?;
+    let deployment_id = d.id.clone();
+    let guard = RunningGuard::acquire(&deployment_id)?;
     let session = conn.get(&d.server_id).await?;
     let run_id = db.with(|c| repo::start_run(c, &deployment_id))?;
     emitter.emit(
@@ -151,6 +264,7 @@ pub async fn run(
     let task_db = db.clone();
     let task_em = emitter.clone();
     tokio::spawn(async move {
+        let _guard = guard;
         let r = Runner {
             db: &task_db,
             emitter: &task_em,
@@ -159,7 +273,18 @@ pub async fn run(
             deployment_id: d.id.clone(),
             cancel,
         };
-        let result = pipeline(&r, &d, rollback_to.as_deref()).await;
+        let is_rollback = !matches!(action, Action::Deploy);
+        let result = match (d.layout.as_str(), action) {
+            (releases::LAYOUT_RELEASES, Action::Deploy) => releases::deploy(&r, &d).await,
+            (releases::LAYOUT_RELEASES, Action::RollbackRelease(rel)) => {
+                releases::rollback(&r, &d, rel.as_deref()).await
+            }
+            (_, Action::RollbackCommit(c)) => pipeline(&r, &d, Some(&c)).await,
+            (_, Action::RollbackRelease(_)) => Err(AppError::Validation(
+                "bu dağıtım sürüm düzenini kullanmıyor".into(),
+            )),
+            (_, Action::Deploy) => pipeline(&r, &d, None).await,
+        };
         let (status, commit) = match &result {
             Ok(c) => ("success", Some(c.clone())),
             Err(AppError::Cancelled) => ("cancelled", None),
@@ -181,7 +306,7 @@ pub async fn run(
             Audit {
                 server_id: Some(&d.server_id),
                 category: "deploy",
-                action: if rollback_to.is_some() {
+                action: if is_rollback {
                     "Geri alma"
                 } else {
                     "Dağıtım"
@@ -396,6 +521,7 @@ mod tests {
             env: BTreeMap::new(),
             health_url: None,
             keep_releases: 3,
+            layout: "releases".into(),
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -419,6 +545,55 @@ mod tests {
             ..dep()
         })
         .is_err());
+    }
+
+    #[test]
+    fn validates_layout() {
+        // Release layout requires a normalized absolute directory.
+        for bad in [
+            "/srv/api/",
+            "/srv//api",
+            "/srv/x/../api",
+            "srv/api",
+            "/var/www/..",
+        ] {
+            assert!(
+                validate_deployment(&Deployment {
+                    directory: bad.into(),
+                    ..dep()
+                })
+                .is_err(),
+                "{bad}"
+            );
+        }
+        // Legacy in-place rows keep the old (lenient) directory handling.
+        assert!(validate_deployment(&Deployment {
+            directory: "/srv/api/".into(),
+            layout: "inplace".into(),
+            ..dep()
+        })
+        .is_ok());
+        assert!(validate_deployment(&Deployment {
+            layout: "other".into(),
+            ..dep()
+        })
+        .is_err());
+        for keep in [0, 51] {
+            assert!(validate_deployment(&Deployment {
+                keep_releases: keep,
+                ..dep()
+            })
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn one_run_per_deployment() {
+        let g = RunningGuard::acquire("dep-a").unwrap();
+        assert!(RunningGuard::acquire("dep-a").is_err());
+        assert!(RunningGuard::acquire("dep-b").is_ok());
+        drop(g);
+        assert!(RunningGuard::acquire("dep-a").is_ok());
     }
 
     #[test]

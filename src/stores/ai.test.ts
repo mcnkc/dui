@@ -40,4 +40,38 @@ describe("ai store", () => {
     expect(useAi.getState().running).toBe(false);
     expect(useAi.getState().items.at(-1)).toEqual({ kind: "assistant", text: "Bitti." });
   });
+
+  it("grows one assistant message from text deltas and finalizes it", () => {
+    const { apply } = useAi.getState();
+    apply({ conversationId: "c1", type: "turnStarted" });
+    apply({ conversationId: "c1", type: "textDelta", text: "Mer" });
+    apply({ conversationId: "c1", type: "textDelta", text: "haba" });
+    expect(useAi.getState().items).toEqual([{ kind: "assistant", text: "Merhaba" }]);
+    expect(useAi.getState().thinking).toBe(false);
+    apply({ conversationId: "c1", type: "text", text: "Merhaba." });
+    expect(useAi.getState().items).toEqual([{ kind: "assistant", text: "Merhaba." }]);
+    expect(useAi.getState().streamIdx).toBeNull();
+  });
+
+  it("starts a new message for the next model turn", () => {
+    const { apply } = useAi.getState();
+    apply({ conversationId: "c1", type: "textDelta", text: "Bakıyorum." });
+    apply({ conversationId: "c1", type: "text", text: "Bakıyorum." });
+    apply({ conversationId: "c1", type: "step", step: step("done") });
+    apply({ conversationId: "c1", type: "thinking" });
+    apply({ conversationId: "c1", type: "textDelta", text: "Bitti" });
+    const items = useAi.getState().items;
+    expect(items).toHaveLength(3);
+    expect(items[2]).toEqual({ kind: "assistant", text: "Bitti" });
+  });
+
+  it("updates a step's backup after undo", () => {
+    const { apply, updateStep } = useAi.getState();
+    apply({ conversationId: "c1", type: "step", step: step("done") });
+    updateStep({
+      ...step("done"),
+      backup: { id: "b1", path: "/a", existed: true, available: false, skippedReason: null, restoredAt: "x" },
+    });
+    expect(useAi.getState().items[0]).toMatchObject({ step: { backup: { restoredAt: "x" } } });
+  });
 });

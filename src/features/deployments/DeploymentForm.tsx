@@ -24,12 +24,19 @@ interface Fields {
   keepReleases: string;
 }
 
+/** Absolute path without empty, "." or ".." segments (trailing slashes are stripped on save). */
+function normalizedDir(dir: string) {
+  const segs = dir.replace(/\/+$/, "").split("/").slice(1);
+  return dir.startsWith("/") && segs.every((s) => s !== "" && s !== "." && s !== "..");
+}
+
 function validate(f: Fields, env: EnvRow[]): string | null {
   if (!f.name.trim()) return "Ad gerekli";
   if (!URL_RE.test(f.repoUrl.trim())) return "Depo adresi https://, ssh://, http:// veya git@ ile başlamalı";
   if (!BRANCH_RE.test(f.branch) || f.branch.startsWith("-")) return "Geçersiz dal adı";
   if (!f.directory.startsWith("/") || f.directory.trim() === "/")
     return "Dizin mutlak bir yol olmalı (ör. /srv/uygulama)";
+  if (!normalizedDir(f.directory.trim())) return "Dizin //, /./ veya /../ içeremez";
   if (f.pm2Name && !PM2_RE.test(f.pm2Name)) return "PM2 adı yalnızca harf, rakam, . _ - içerebilir";
   if (f.healthUrl && !/^https?:\/\/\S+$/.test(f.healthUrl))
     return "Sağlık kontrolü adresi http(s):// ile başlamalı";
@@ -74,6 +81,8 @@ export function DeploymentForm({
   const set = (k: keyof Fields) => (e: { target: { value: string } }) =>
     setF((s) => ({ ...s, [k]: e.target.value }));
   const err = validate(f, env);
+  // Layout is fixed at creation: new deployments use releases, legacy ones stay in place.
+  const layout = initial?.layout ?? "releases";
 
   const fetchBranches = async () => {
     setLoadingBranches(true);
@@ -106,6 +115,7 @@ export function DeploymentForm({
         env: Object.fromEntries(env.filter((r) => r.key).map((r) => [r.key, r.value])),
         healthUrl: f.healthUrl.trim() || null,
         keepReleases: Number(f.keepReleases),
+        layout,
         createdAt: initial?.createdAt ?? "",
         updatedAt: "",
       });
@@ -144,6 +154,21 @@ export function DeploymentForm({
           <Input className="mono" value={f.directory} onChange={set("directory")} placeholder="/srv/api" />
         </FormRow>
       </div>
+      <FormRow label="Düzen">
+        {layout === "releases" ? (
+          <div className="text-[12px] text-t2">
+            Sürümler: her dağıtım <span className="mono">{"<dizin>"}/releases/</span> altında yeni bir dizine
+            alınır ve derlenir; <span className="mono">current</span> bağlantısı atomik olarak yeni sürüme
+            geçirilir. <span className="mono">shared/</span> içindeki dosyalar (ör. .env) her sürüme bağlanır.
+            PM2 <span className="mono">{"<dizin>"}/current</span> üzerinden çalışır.
+          </div>
+        ) : (
+          <div className="text-[12px] text-t2">
+            Yerinde (eski düzen): dizin tek bir git kopyasıdır ve yerinde güncellenir. Bu dağıtım otomatik
+            olarak sürüm düzenine dönüştürülmez; geçiş için yeni bir dizinle yeni bir dağıtım oluşturun.
+          </div>
+        )}
+      </FormRow>
       <FormRow label="Depo adresi">
         <Input
           className="mono"
@@ -188,8 +213,22 @@ export function DeploymentForm({
         <FormRow label="PM2 uygulama adı" hint="boş = atla">
           <Input className="mono" value={f.pm2Name} onChange={set("pm2Name")} placeholder="api" />
         </FormRow>
-        <FormRow label="Saklanacak sürüm">
-          <Input type="number" min={1} max={50} value={f.keepReleases} onChange={set("keepReleases")} />
+        <FormRow
+          label="Saklanacak sürüm"
+          hint={
+            layout === "releases"
+              ? "her başarılı dağıtımdan sonra en yeni bu kadar sürüm + etkin sürüm kalır, eskiler silinir"
+              : "yerinde düzende kullanılmaz"
+          }
+        >
+          <Input
+            type="number"
+            min={1}
+            max={50}
+            value={f.keepReleases}
+            onChange={set("keepReleases")}
+            disabled={layout !== "releases"}
+          />
         </FormRow>
       </div>
       <FormRow label="Sağlık kontrolü adresi" hint="boş = atla">
@@ -200,7 +239,14 @@ export function DeploymentForm({
           placeholder="http://localhost:3000/health"
         />
       </FormRow>
-      <FormRow label="Ortam değişkenleri" hint=".env dosyasına yazılır (chmod 600)">
+      <FormRow
+        label="Ortam değişkenleri"
+        hint={
+          layout === "releases"
+            ? "shared/.env dosyasına yazılır (chmod 600)"
+            : ".env dosyasına yazılır (chmod 600)"
+        }
+      >
         <EnvEditor rows={env} onChange={setEnv} />
       </FormRow>
     </Dialog>

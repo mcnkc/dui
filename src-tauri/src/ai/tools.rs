@@ -4,6 +4,7 @@
 
 use super::provider::ToolDeclaration;
 use crate::core::error::{AppError, AppResult};
+use crate::database::repo::ai as repo;
 use crate::database::repo::tunnels as tunnel_repo;
 use crate::database::Db;
 use crate::models::{TunnelConfig, TunnelKind};
@@ -31,6 +32,17 @@ pub struct ToolContext {
     pub transfers: Arc<TransferManager>,
     pub tunnels: Arc<TunnelManager>,
     pub cancel: CancellationToken,
+    /// Step and conversation this call belongs to (recorded with file backups for undo).
+    pub step_id: String,
+    pub conversation_id: Option<String>,
+}
+
+/// Previous content larger than this is not kept locally (undo is then unavailable).
+pub const MAX_BACKUP_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Tools that only touch DUI's local database and never the server.
+pub fn is_local(name: &str) -> bool {
+    name == "remember_note"
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,6 +92,8 @@ pub fn declarations() -> Vec<ToolDeclaration> {
         d("install_packages", "Algılanan paket yöneticisiyle paket kurar.", obj(json!({ "packages": { "type": "array", "items": { "type": "string" } } }), &["packages"])),
         d("create_ssh_tunnel", "SSH yerel port yönlendirmesi oluşturur ve başlatır (yerel makine portu → sunucudan erişilen hedef).",
           obj(json!({ "local_port": i("Yerel port"), "dest_host": s("Sunucudan görülen hedef, örn. 127.0.0.1"), "dest_port": i("Hedef port"), "name": s("Tünel adı") }), &["local_port", "dest_host", "dest_port"])),
+        d("remember_note", "Bu sunucu hakkında sonraki sohbetlerde de hatırlanacak kısa bir gerçeği kaydeder (örn. 'X uygulaması /opt/x içinde, PM2 ile yönetiliyor'). Yalnızca kalıcı ve yararlı bilgiler için kullan. ASLA parola, anahtar, belirteç veya başka gizli bilgi yazma; bunlar reddedilir.",
+          obj(json!({ "note": s("Tek satırlık kısa not (en fazla 300 karakter)") }), &["note"])),
         d("transfer_file", "Yerel makine ile sunucu arasında dosya aktarır.",
           obj(json!({ "direction": { "type": "string", "enum": ["upload", "download"] }, "local_path": s("Yerel yol (upload: dosya, download: hedef dizin)"), "remote_path": s("Uzak yol (upload: hedef dizin, download: dosya)") }), &["direction", "local_path", "remote_path"])),
     ]
@@ -278,6 +292,12 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
             risk: Risk::Medium,
             reasons: vec!["yerel makinede port açar".into()],
         },
+        "remember_note" => ToolPlan {
+            title: "Sunucu notu kaydet".into(),
+            preview: p("note"),
+            risk: Risk::Low,
+            reasons: vec!["yalnızca DUI'nin yerel veritabanına yazar".into()],
+        },
         "transfer_file" => ToolPlan {
             title: if p("direction") == "upload" {
                 "Dosya yükle".into()
@@ -290,6 +310,94 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
         },
         other => return Err(AppError::Validation(format!("bilinmeyen araç: {other}"))),
     })
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(data))
+}
+
+/// State of a remote file before the AI writes it.
+struct Snapshot {
+    existed: bool,
+    size: u64,
+    /// Previous text, when kept.
+    content: Option<String>,
+    /// SHA-256 of the previous bytes, when they were read.
+    sha256: Option<String>,
+    skipped_reason: Option<String>,
+}
+
+async fn snapshot(s: &ServerSession, path: &str) -> AppResult<Snapshot> {
+    let sftp = s.sftp().await?;
+    let Ok(meta) = sftp.metadata(path.to_string()).await else {
+        return Ok(Snapshot {
+            existed: false,
+            size: 0,
+            content: None,
+            sha256: None,
+            skipped_reason: None,
+        });
+    };
+    if meta.is_dir() {
+        return Err(AppError::Validation("hedef bir dizin".into()));
+    }
+    let size = meta.size.unwrap_or(0);
+    if size > MAX_BACKUP_BYTES {
+        return Ok(Snapshot {
+            existed: true,
+            size,
+            content: None,
+            sha256: None,
+            skipped_reason: Some(format!(
+                "önceki içerik {} MB'tan büyük; yerel yedek alınmadı, geri alınamaz",
+                MAX_BACKUP_BYTES / 1024 / 1024
+            )),
+        });
+    }
+    let data = sftp.read(path.to_string()).await?;
+    let sha = sha256_hex(&data);
+    let size = data.len() as u64;
+    Ok(match String::from_utf8(data) {
+        Ok(text) => Snapshot {
+            existed: true,
+            size,
+            content: Some(text),
+            sha256: Some(sha),
+            skipped_reason: None,
+        },
+        Err(_) => Snapshot {
+            existed: true,
+            size,
+            content: None,
+            sha256: Some(sha),
+            skipped_reason: Some("önceki içerik metin değil; geri alınamaz".into()),
+        },
+    })
+}
+
+/// What the UI shows about a step's file backup.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupView {
+    pub id: String,
+    pub path: String,
+    pub existed: bool,
+    /// Undo is possible (content kept, not yet restored).
+    pub available: bool,
+    pub skipped_reason: Option<String>,
+    pub restored_at: Option<String>,
+}
+
+pub fn backup_view(b: &repo::FileBackup) -> BackupView {
+    BackupView {
+        id: b.id.clone(),
+        path: b.path.clone(),
+        existed: b.existed,
+        available: b.restored_at.is_none() && (!b.existed || b.content.is_some()),
+        skipped_reason: b.skipped_reason.clone(),
+        restored_at: b.restored_at.clone(),
+    }
 }
 
 fn truncate(s: String) -> (String, bool) {
@@ -306,7 +414,11 @@ fn truncate(s: String) -> (String, bool) {
 /// Resolve an AI-supplied path on the server before touching it. Rejects `..`, symlinked
 /// leaves and any path whose real location is more sensitive than the one that was
 /// approved (the approval card was based on the lexical path).
-async fn resolve_ai_path(s: &ServerSession, raw: &str, write: bool) -> AppResult<String> {
+pub(crate) async fn resolve_ai_path(
+    s: &ServerSession,
+    raw: &str,
+    write: bool,
+) -> AppResult<String> {
     validate::remote_path(raw)?;
     if raw.split('/').any(|seg| seg == "..") {
         return Err(AppError::Validation(
@@ -444,11 +556,41 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
             let path = path.as_str();
             let content = args["content"].as_str().unwrap_or("").to_string();
             let create = name == "create_file";
+            // Keep the previous state locally so the user can undo this step.
+            let snap = snapshot(s, path).await?;
+            if create && snap.existed {
+                return Err(AppError::Conflict(format!("{path} zaten var")));
+            }
+            let backup = repo::FileBackup {
+                id: crate::models::new_id(),
+                server_id: s.server_id.clone(),
+                conversation_id: ctx.conversation_id.clone(),
+                step_id: ctx.step_id.clone(),
+                path: path.to_string(),
+                existed: snap.existed,
+                content: snap.content,
+                skipped_reason: snap.skipped_reason,
+                prev_size: snap.size as i64,
+                ai_sha256: sha256_hex(content.as_bytes()),
+                created_at: crate::models::now(),
+                restored_at: None,
+            };
+            ctx.db.with(|c| {
+                repo::backup_insert(c, &backup)?;
+                repo::backup_prune(
+                    c,
+                    &backup.created_at,
+                    repo::BACKUP_KEEP_DAYS,
+                    repo::BACKUP_KEEP_MAX,
+                )
+            })?;
             let req = WriteRequest {
                 path: path.into(),
                 content,
-                expected_sha256: None,
-                force: !create,
+                // When the previous content was kept, refuse to write if the file changed
+                // between the backup read and the write (the backup would be stale).
+                expected_sha256: snap.sha256.clone(),
+                force: !create && snap.sha256.is_none(),
                 backup: !create,
                 create_only: create,
             };
@@ -456,8 +598,19 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
                 let parent = sftp::parent(&validate::normalize_remote(path)?);
                 let _ = sftp::mkdir_p(s, &parent).await;
             }
-            let r = sftp::write_text(s, &req).await?;
-            json!({ "ok": true, "size": r.size, "backup": r.backup_path })
+            let r = match sftp::write_text(s, &req).await {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = ctx.db.with(|c| repo::backup_delete(c, &backup.id));
+                    return Err(e);
+                }
+            };
+            json!({ "ok": true, "size": r.size, "backup": r.backup_path, "_backup": backup_view(&backup) })
+        }
+        "remember_note" => {
+            let n =
+                super::notes::remember(&ctx.db, &s.server_id, args["note"].as_str().unwrap_or(""))?;
+            json!({ "ok": true, "notes": n })
         }
         "execute_command" => {
             let c = arg_str(args, "command")?;
@@ -558,7 +711,7 @@ mod tests {
     #[test]
     fn every_declared_tool_has_a_plan() {
         for d in declarations() {
-            let args = json!({ "path": "/tmp/x", "content": "a", "command": "ls", "name": "nginx", "action": "start", "root": "/", "pattern": "x", "packages": ["curl"], "local_port": 8080, "dest_host": "127.0.0.1", "dest_port": 80, "direction": "upload", "local_path": "/a", "remote_path": "/b", "title": "t", "steps": [] });
+            let args = json!({ "path": "/tmp/x", "content": "a", "command": "ls", "name": "nginx", "action": "start", "root": "/", "pattern": "x", "packages": ["curl"], "local_port": 8080, "dest_host": "127.0.0.1", "dest_port": 80, "direction": "upload", "local_path": "/a", "remote_path": "/b", "title": "t", "steps": [], "note": "n" });
             assert!(plan(&d.name, &args).is_ok(), "{} için plan yok", d.name);
         }
     }

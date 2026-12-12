@@ -1,6 +1,7 @@
-// Mirrors the backend pipeline (src-tauri/src/deployment/mod.rs) so the UI can show exactly
-// which commands a deployment runs, in order. Step labels match the backend's step names.
-import type { Deployment, DeploymentRun } from "@/types";
+// Mirrors the backend pipelines (src-tauri/src/deployment/mod.rs for the legacy in-place layout,
+// src-tauri/src/deployment/releases.rs for the release layout) so the UI can show exactly which
+// commands a deployment runs, in order. Step labels match the backend's step names.
+import type { Deployment, DeploymentRelease, DeploymentRun } from "@/types";
 
 export interface PlanStep {
   label: string;
@@ -15,7 +16,115 @@ export const STEP_CLONE = "Depoyu klonla";
 export const STEP_PULL = "Değişiklikleri çek";
 export const STEP_ROLLBACK = "Önceki sürüme dön";
 
+export const STEP_FETCH = "Depoyu güncelle";
+export const STEP_CHECKOUT = "Sürümü oluştur";
+export const STEP_SHARED = "Paylaşılan dosyaları bağla";
+export const STEP_ACTIVATE = "Sürümü etkinleştir";
+export const STEP_PM2 = "PM2 ile yeniden yükle";
+export const STEP_HEALTH = "Sağlık kontrolü";
+export const STEP_PRUNE = "Eski sürümleri temizle";
+
+/** Release directory name pattern (same rule as the backend's `is_release_name`). */
+export const RELEASE_RE = /^\d{8}T\d{6}Z-[0-9a-f]{7,12}$/;
+
 export function planSteps(d: Deployment): PlanStep[] {
+  return d.layout === "releases" ? releasePlan(d) : inplacePlan(d);
+}
+
+function pm2Step(d: Deployment, cwd: string): PlanStep | null {
+  if (!d.pm2Name) return null;
+  const n = q(d.pm2Name);
+  return {
+    label: STEP_PM2,
+    note: `uygulama ${cwd} üzerinden çalışır; varsa reload, yoksa start`,
+    commands: [
+      `cd -- ${q(cwd)} && pm2 reload ${n} --update-env && pm2 save`,
+      `cd -- ${q(cwd)} && pm2 start npm --name ${n} --cwd ${q(cwd)} -- start && pm2 save`,
+    ],
+  };
+}
+
+function healthStep(d: Deployment, note: string): PlanStep | null {
+  if (!d.healthUrl) return null;
+  return {
+    label: STEP_HEALTH,
+    note,
+    commands: [`curl -s -o /dev/null -m 10 -w '%{http_code}' ${q(d.healthUrl)}`],
+  };
+}
+
+function releasePlan(d: Deployment): PlanStep[] {
+  const dir = d.directory;
+  const cache = q(`${dir}/repo.git`);
+  const rel = `${dir}/releases/<zaman>-<commit>`;
+  const qrel = q(rel);
+  const b = d.branch;
+  const steps: (PlanStep | null)[] = [
+    {
+      label: STEP_FETCH,
+      note: "depo önbelleği (yalnızca bu dal)",
+      commands: [
+        `mkdir -p -- ${q(`${dir}/releases`)} ${q(`${dir}/shared`)}`,
+        `git --git-dir ${cache} fetch --prune --no-tags origin ${q(`+refs/heads/${b}:refs/heads/${b}`)}`,
+      ],
+    },
+    {
+      label: STEP_CHECKOUT,
+      note: "her dağıtımda yeni bir dizin",
+      commands: [
+        `git clone -q --no-checkout -- ${cache} ${qrel}`,
+        `git -C ${qrel} checkout -q --detach <commit>`,
+      ],
+    },
+    {
+      label: STEP_SHARED,
+      note: Object.keys(d.env).length
+        ? `${Object.keys(d.env).length} değişken shared/.env dosyasına yazılır (chmod 600)`
+        : "shared/ içindeki her öğe sürüme bağlanır",
+      commands: [`ln -s -- ../../shared/<ad> ${qrel}/<ad>`],
+    },
+    d.installCmd?.trim()
+      ? { label: "Bağımlılıkları kur", commands: [`cd -- ${qrel} && ${d.installCmd.trim()}`] }
+      : null,
+    d.buildCmd?.trim() ? { label: "Derle", commands: [`cd -- ${qrel} && ${d.buildCmd.trim()}`] } : null,
+    {
+      label: STEP_ACTIVATE,
+      note: "atomik geçiş; derleme başarısızsa current değişmez",
+      commands: [
+        `ln -sfn releases/<sürüm> ${q(`${dir}/.current.tmp`)}`,
+        `mv -Tf ${q(`${dir}/.current.tmp`)} ${q(`${dir}/current`)}`,
+      ],
+    },
+    pm2Step(d, `${dir}/current`),
+    healthStep(d, "5 deneme, 2xx/3xx beklenir; başarısızsa önceki sürüme otomatik dönülür"),
+    {
+      label: STEP_PRUNE,
+      note: `en yeni ${d.keepReleases} sürüm ve etkin sürüm kalır`,
+      commands: [`rm -rf -- ${q(`${dir}/releases`)}/<eski sürüm>`],
+    },
+  ];
+  return steps.filter((s): s is PlanStep => s !== null);
+}
+
+/**
+ * Default rollback target: the newest release older than the active one (the newest release
+ * when nothing is active). Mirrors the backend's `previous_release`. `releases` is newest first.
+ */
+export function previousRelease(releases: DeploymentRelease[], active: string | null) {
+  return active ? (releases.find((r) => r.name < active) ?? null) : (releases[0] ?? null);
+}
+
+/** Steps of a release-layout rollback (switch, PM2, health check). */
+export function rollbackPlan(d: Deployment): PlanStep[] {
+  const steps: (PlanStep | null)[] = [
+    { label: STEP_ACTIVATE, commands: [`mv -Tf … ${q(`${d.directory}/current`)}`] },
+    pm2Step(d, `${d.directory}/current`),
+    healthStep(d, "başarısızsa önceki etkin sürüme dönülür"),
+  ];
+  return steps.filter((s): s is PlanStep => s !== null);
+}
+
+function inplacePlan(d: Deployment): PlanStep[] {
   const dir = d.directory.replace(/\/+$/, "") || "/";
   const qd = q(dir);
   const b = q(d.branch);

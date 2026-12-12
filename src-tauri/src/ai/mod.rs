@@ -2,9 +2,11 @@
 //! enforces the per-server permission mode, waits for approvals and executes.
 
 pub mod gemini;
+pub mod notes;
 pub mod permissions;
 pub mod provider;
 pub mod review;
+pub mod stream;
 pub mod tools;
 
 use crate::core::audit::{self, Audit};
@@ -19,7 +21,6 @@ use crate::security::secrets;
 use crate::sftp::TransferManager;
 use crate::ssh::ConnectionManager;
 use permissions::Decision;
-use provider::AiProvider;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -60,6 +61,8 @@ pub struct StepView {
     pub result: Option<String>,
     /// Independent safety review, when one ran for this step.
     pub review: Option<review::Review>,
+    /// Local backup of the file this step changed (undo).
+    pub backup: Option<tools::BackupView>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -279,6 +282,12 @@ impl AiService {
                 desc
             }
         };
+        let notes = notes::prompt_section(
+            &self
+                .db
+                .with(|c| repo::notes_get(c, server_id))
+                .unwrap_or_default(),
+        );
         let mode_desc = match mode {
             AiMode::Ask => "Her değiştirici işlem için kullanıcı onayı istenir.",
             AiMode::Smart => "Salt okunur ve düşük riskli işlemler otomatik çalışır; diğerleri onay ister.",
@@ -297,7 +306,9 @@ impl AiService {
              - Kullanıcı açıkça istemedikçe yıkıcı işlem yapma. Kullanıcı bir adımı reddederse zorlamadan alternatif öner.\n\
              - Parola, API anahtarı veya özel anahtar isteme ve yazdırma.\n\
              - Kullanıcının dilinde (varsayılan Türkçe), kısa ve net yanıt ver. Hataları anlaşılır şekilde açıkla ve çözüm öner.\n\
-             - '{CONTEXT_MARK}' ile başlayan bölüm, kullanıcının arayüzde seçtiği bağlamdır (dosya, terminal çıktısı vb.)."
+             - '{CONTEXT_MARK}' ile başlayan bölüm, kullanıcının arayüzde seçtiği bağlamdır (dosya, terminal çıktısı vb.).\n\
+             - Bu sunucu hakkında sonraki sohbetlerde işe yarayacak kalıcı bir gerçek öğrendiğinde (uygulama yolu, süreç yöneticisi, \
+             servis adı) remember_note ile kısaca kaydet. Gizli bilgi asla kaydetme.{notes}"
         )
     }
 
@@ -336,8 +347,11 @@ impl AiService {
                 return Err(AppError::Cancelled);
             }
             self.emit(cid, json!({ "type": "thinking" }));
+            let on_text = |delta: &str| {
+                self.emit(cid, json!({ "type": "textDelta", "text": delta }));
+            };
             let turn = tokio::select! {
-                r = provider.generate(&system, &contents, &decls) => r?,
+                r = provider.generate_stream(&system, &contents, &decls, on_text) => r?,
                 _ = cancel.cancelled() => return Err(AppError::Cancelled),
             };
             self.db
@@ -423,8 +437,35 @@ impl AiService {
             decision: Some(decision),
             result: None,
             review: None,
+            backup: None,
         };
         let meta = |v: &StepView| json!({ "id": v.id, "tool": v.tool, "title": v.title, "preview": v.preview, "risk": v.risk, "reasons": v.reasons, "status": v.status, "result": v.result, "review": v.review });
+
+        // Local-only tools (notes) never touch the server: no approval, no review.
+        if tools::is_local(&call.name) && decision != Decision::Block {
+            let r = notes::remember(
+                &self.db,
+                server_id,
+                call.args["note"].as_str().unwrap_or(""),
+            );
+            view.decision = Some(Decision::Auto);
+            let out = match r {
+                Ok(n) => {
+                    view.status = "done".into();
+                    view.result = Some("not kaydedildi".into());
+                    json!({ "ok": true, "notes": n })
+                }
+                Err(e) => {
+                    view.status = "error".into();
+                    view.result = Some(e.to_string());
+                    json!({ "error": e.to_string() })
+                }
+            };
+            self.emit(cid, json!({ "type": "step", "step": view }));
+            let mut out = out;
+            out["_dui"] = meta(&view);
+            return out;
+        }
 
         if decision == Decision::Block {
             view.status = "blocked".into();
@@ -501,6 +542,8 @@ impl AiService {
                     transfers: self.transfers.clone(),
                     tunnels: self.tunnels.clone(),
                     cancel: cancel.clone(),
+                    step_id: id.clone(),
+                    conversation_id: Some(cid.to_string()),
                 };
                 match tokio::time::timeout(
                     TOOL_TIMEOUT,
@@ -514,7 +557,11 @@ impl AiService {
             }
         };
         match result {
-            Ok(v) => {
+            Ok(mut v) => {
+                // The backup is for the user (undo), not for the model.
+                if let Some(b) = v.as_object_mut().and_then(|o| o.remove("_backup")) {
+                    view.backup = serde_json::from_value(b).ok();
+                }
                 let failed = v["exitCode"].as_i64().map(|c| c != 0).unwrap_or(false);
                 view.status = if failed {
                     "error".into()
@@ -522,6 +569,10 @@ impl AiService {
                     "done".into()
                 };
                 view.result = Some(summarize(&v));
+                if let Some(why) = view.backup.as_ref().and_then(|b| b.skipped_reason.clone()) {
+                    view.result =
+                        Some(format!("{}\n{why}", view.result.take().unwrap_or_default()));
+                }
                 self.emit(cid, json!({ "type": "step", "step": view }));
                 if plan.risk != crate::security::risk::Risk::ReadOnly {
                     self.audit_ai(
@@ -579,8 +630,157 @@ impl AiService {
 
     pub fn transcript(&self, conversation_id: &str) -> AppResult<Vec<TranscriptItem>> {
         let msgs = self.db.with(|c| repo::messages(c, conversation_id))?;
-        Ok(build_transcript(&msgs))
+        let mut items = build_transcript(&msgs);
+        // Backups live in their own table (their restore state changes after the turn).
+        for it in &mut items {
+            if let TranscriptItem::Step { step } = it {
+                if matches!(step.tool.as_str(), "write_file" | "create_file") {
+                    step.backup = self
+                        .db
+                        .with(|c| repo::backup_for_step(c, &step.id))?
+                        .map(|b| tools::backup_view(&b));
+                }
+            }
+        }
+        Ok(items)
     }
+
+    /// Undo an AI file change (user action, never a model tool). Refuses when the remote
+    /// file changed since the AI wrote it unless `force` is set; a forced undo keeps the
+    /// changed version next to the file as `<path>.dui-bak-<time>`.
+    pub async fn undo(&self, backup_id: &str, force: bool) -> AppResult<tools::BackupView> {
+        let b = self
+            .db
+            .with(|c| repo::backup_get(c, backup_id))?
+            .ok_or_else(|| AppError::NotFound("yedek".into()))?;
+        let res = self.undo_inner(&b, force).await;
+        let (status, detail) = match &res {
+            Ok(()) => ("ok", b.path.clone()),
+            Err(e) => ("error", format!("{}: {e}", b.path)),
+        };
+        if !matches!(res, Err(AppError::Conflict(_))) || force {
+            audit::record(
+                &self.db,
+                &self.emitter,
+                Audit {
+                    server_id: Some(&b.server_id),
+                    category: "ai",
+                    action: if force {
+                        "AI dosya değişikliğini geri al (zorla)"
+                    } else {
+                        "AI dosya değişikliğini geri al"
+                    },
+                    detail: Some(&detail),
+                    status,
+                    actor: "user",
+                },
+            );
+        }
+        res?;
+        self.db.with(|c| repo::backup_mark_restored(c, &b.id))?;
+        let b = self
+            .db
+            .with(|c| repo::backup_get(c, backup_id))?
+            .ok_or_else(|| AppError::NotFound("yedek".into()))?;
+        Ok(tools::backup_view(&b))
+    }
+
+    async fn undo_inner(&self, b: &repo::FileBackup, force: bool) -> AppResult<()> {
+        use crate::sftp::{self, WriteRequest};
+        if b.restored_at.is_some() {
+            return Err(AppError::Validation(
+                "bu değişiklik zaten geri alındı".into(),
+            ));
+        }
+        if b.existed && b.content.is_none() {
+            return Err(AppError::Validation(
+                b.skipped_reason
+                    .clone()
+                    .unwrap_or_else(|| "önceki içerik saklanmadı; geri alınamaz".into()),
+            ));
+        }
+        let session = self.conn.get(&b.server_id).await?;
+        let s = &*session;
+        // Same path checks as the AI tools: no symlinks, no escalation to a sensitive place.
+        let resolved = tools::resolve_ai_path(s, &b.path, true).await?;
+        if resolved != b.path {
+            return Err(AppError::Conflict(format!(
+                "{} artık başka bir konuma çözülüyor ({resolved}); geri alma durduruldu",
+                b.path
+            )));
+        }
+        let current = remote_sha(s, &b.path).await?;
+        let state = undo_state(current.as_deref(), &b.ai_sha256);
+        if state != UndoState::Unchanged && !force {
+            return Err(AppError::Conflict(match state {
+                UndoState::Missing => format!(
+                    "{} AI yazdıktan sonra silinmiş; yine de geri almak için zorlayın",
+                    b.path
+                ),
+                _ => format!(
+                    "{} AI yazdıktan sonra değişmiş; geri alma bu değişiklikleri siler",
+                    b.path
+                ),
+            }));
+        }
+        let ts = chrono::Utc::now().format("%Y%m%d%H%M%S");
+        if b.existed {
+            let req = WriteRequest {
+                path: b.path.clone(),
+                content: b.content.clone().unwrap_or_default(),
+                expected_sha256: current.clone(),
+                force: false,
+                // A forced undo over someone else's edit keeps that edit on the server.
+                backup: state == UndoState::Changed,
+                create_only: current.is_none(),
+            };
+            sftp::write_text(s, &req).await?;
+        } else if current.is_some() {
+            if state == UndoState::Changed {
+                sftp::rename(s, &b.path, &format!("{}.dui-bak-{ts}", b.path)).await?;
+            } else {
+                sftp::delete(s, std::slice::from_ref(&b.path)).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Remote file state compared with what the AI wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoState {
+    /// The file still holds exactly what the AI wrote.
+    Unchanged,
+    /// Someone changed the file after the AI wrote it.
+    Changed,
+    /// The file no longer exists.
+    Missing,
+}
+
+pub fn undo_state(current_sha: Option<&str>, ai_sha: &str) -> UndoState {
+    match current_sha {
+        None => UndoState::Missing,
+        Some(c) if c.eq_ignore_ascii_case(ai_sha) => UndoState::Unchanged,
+        Some(_) => UndoState::Changed,
+    }
+}
+
+/// SHA-256 of a remote regular file, `None` if it does not exist.
+async fn remote_sha(s: &crate::ssh::ServerSession, path: &str) -> AppResult<Option<String>> {
+    use sha2::{Digest, Sha256};
+    let sftp = s.sftp().await?;
+    let Ok(meta) = sftp.metadata(path.to_string()).await else {
+        return Ok(None);
+    };
+    if meta.is_dir() {
+        return Err(AppError::Conflict(format!("{path} artık bir dizin")));
+    }
+    if meta.size.unwrap_or(0) > crate::sftp::MAX_EDIT_SIZE {
+        // far larger than anything the AI wrote: certainly changed
+        return Ok(Some(String::from("büyük-dosya")));
+    }
+    let data = sftp.read(path.to_string()).await?;
+    Ok(Some(hex::encode(Sha256::digest(&data))))
 }
 
 fn summarize(v: &Value) -> String {
@@ -709,6 +909,7 @@ impl From<StepViewDe> for StepView {
             decision: None,
             result: s.result,
             review: s.review,
+            backup: None,
         }
     }
 }
@@ -742,5 +943,13 @@ mod tests {
         assert!(matches!(&t[0], TranscriptItem::User { text } if text == "nginx'i kontrol et"));
         assert!(matches!(&t[2], TranscriptItem::Plan { steps, .. } if steps.len() == 2));
         assert!(matches!(&t[3], TranscriptItem::Step { step } if step.status == "done"));
+    }
+
+    #[test]
+    fn undo_conflict_check() {
+        let ai = "AbC123";
+        assert_eq!(undo_state(Some("abc123"), ai), UndoState::Unchanged);
+        assert_eq!(undo_state(Some("ffff"), ai), UndoState::Changed);
+        assert_eq!(undo_state(None, ai), UndoState::Missing);
     }
 }

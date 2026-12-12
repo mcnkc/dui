@@ -430,8 +430,25 @@ export interface Deployment {
   env: Record<string, string>;
   healthUrl: string | null;
   keepReleases: number;
+  /** "inplace": legacy git checkout updated in place; "releases": releases/ + current symlink. */
+  layout: DeploymentLayout;
   createdAt: string;
   updatedAt: string;
+}
+
+export type DeploymentLayout = "inplace" | "releases";
+
+export interface DeploymentRelease {
+  name: string;
+  commit: string;
+  createdAt: string;
+  active: boolean;
+}
+
+export interface DeploymentReleases {
+  active: string | null;
+  /** Newest first. */
+  releases: DeploymentRelease[];
 }
 
 export interface DeploymentRun {
@@ -477,6 +494,21 @@ export interface StepView {
   decision: Decision | null;
   result: string | null;
   review?: StepReview | null;
+  /** Local backup of the file this step changed (undo). */
+  backup?: StepBackup | null;
+}
+
+/** Local backup of a file changed by an AI step. */
+export interface StepBackup {
+  id: string;
+  path: string;
+  /** Whether the file existed before the AI wrote it (undo deletes it otherwise). */
+  existed: boolean;
+  /** Undo is possible (previous state kept and not yet restored). */
+  available: boolean;
+  /** Why the previous content was not kept (too large, binary). */
+  skippedReason: string | null;
+  restoredAt: string | null;
 }
 
 export type TranscriptItem =
@@ -497,6 +529,8 @@ export type AiEvent = { conversationId: string } & (
   | { type: "turnStarted" }
   | { type: "thinking" }
   | { type: "text"; text: string }
+  /** Streaming: a piece of the assistant text being generated. */
+  | { type: "textDelta"; text: string }
   | { type: "plan"; title: string; steps: string[] }
   | { type: "step"; step: StepView }
   | { type: "error"; message: string }

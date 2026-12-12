@@ -2,7 +2,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::models::{new_id, now, Deployment, DeploymentRun};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-const COLS: &str = "id,server_id,name,repo_url,branch,directory,install_cmd,build_cmd,pm2_name,env,health_url,keep_releases,created_at,updated_at";
+const COLS: &str = "id,server_id,name,repo_url,branch,directory,install_cmd,build_cmd,pm2_name,env,health_url,keep_releases,created_at,updated_at,layout";
 
 fn map(r: &Row) -> rusqlite::Result<Deployment> {
     let env: String = r.get(9)?;
@@ -21,6 +21,7 @@ fn map(r: &Row) -> rusqlite::Result<Deployment> {
         keep_releases: r.get::<_, i64>(11)? as u32,
         created_at: r.get(12)?,
         updated_at: r.get(13)?,
+        layout: r.get(14)?,
     })
 }
 
@@ -44,6 +45,8 @@ pub fn get(c: &Connection, id: &str) -> AppResult<Deployment> {
     .ok_or_else(|| AppError::NotFound(format!("dağıtım {id}")))
 }
 
+/// Insert or update a deployment. `layout` is only written on insert: an existing
+/// deployment never switches layout (an in-place checkout is not converted automatically).
 pub fn upsert(c: &Connection, d: &Deployment) -> AppResult<String> {
     let id = if d.id.is_empty() {
         new_id()
@@ -52,7 +55,7 @@ pub fn upsert(c: &Connection, d: &Deployment) -> AppResult<String> {
     };
     let ts = now();
     c.execute(
-        &format!("INSERT INTO deployments ({COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)
+        &format!("INSERT INTO deployments ({COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13,?14)
          ON CONFLICT(id) DO UPDATE SET name=excluded.name, repo_url=excluded.repo_url, branch=excluded.branch,
          directory=excluded.directory, install_cmd=excluded.install_cmd, build_cmd=excluded.build_cmd,
          pm2_name=excluded.pm2_name, env=excluded.env, health_url=excluded.health_url,
@@ -70,7 +73,8 @@ pub fn upsert(c: &Connection, d: &Deployment) -> AppResult<String> {
             serde_json::to_string(&d.env)?,
             d.health_url,
             d.keep_releases as i64,
-            ts
+            ts,
+            d.layout
         ],
     )?;
     Ok(id)
@@ -139,4 +143,57 @@ pub fn fail_stale_runs(c: &Connection) -> AppResult<()> {
         [now()],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::Db;
+
+    fn dep(server_id: &str, layout: &str) -> Deployment {
+        Deployment {
+            id: String::new(),
+            server_id: server_id.into(),
+            name: "api".into(),
+            repo_url: "https://x/y.git".into(),
+            branch: "main".into(),
+            directory: "/srv/api".into(),
+            install_cmd: None,
+            build_cmd: None,
+            pm2_name: None,
+            env: Default::default(),
+            health_url: None,
+            keep_releases: 3,
+            layout: layout.into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn layout_defaults_and_is_immutable() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|c| {
+            c.execute_batch(
+                "INSERT INTO servers (id,name,host,username,auth_type,created_at,updated_at)
+                 VALUES ('s','web','h','u','password','t','t');
+                 INSERT INTO deployments (id,server_id,name,repo_url,branch,directory,created_at,updated_at)
+                 VALUES ('legacy','s','old','https://x/y.git','main','/srv/old','t','t');",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        // Rows that existed before the v3 migration are in-place deployments.
+        assert_eq!(db.with(|c| get(c, "legacy")).unwrap().layout, "inplace");
+
+        let id = db.with(|c| upsert(c, &dep("s", "releases"))).unwrap();
+        assert_eq!(db.with(|c| get(c, &id)).unwrap().layout, "releases");
+        // An update never changes the layout.
+        let mut d = db.with(|c| get(c, "legacy")).unwrap();
+        d.layout = "releases".into();
+        d.keep_releases = 5;
+        db.with(|c| upsert(c, &d)).unwrap();
+        let d = db.with(|c| get(c, "legacy")).unwrap();
+        assert_eq!((d.layout.as_str(), d.keep_releases), ("inplace", 5));
+    }
 }

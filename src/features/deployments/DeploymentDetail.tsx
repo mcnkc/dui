@@ -8,10 +8,11 @@ import { useAi } from "@/stores/ai";
 import { confirm } from "@/stores/confirm";
 import { toast } from "@/stores/toast";
 import { useUi } from "@/stores/ui";
-import type { Deployment, DeploymentRun } from "@/types";
+import type { Deployment, DeploymentRelease, DeploymentRun } from "@/types";
 import { LiveRunView } from "./LiveRunView";
-import { logTail, planSteps, shortHash } from "./pipeline";
+import { logTail, planSteps, rollbackPlan, shortHash } from "./pipeline";
 import { PlanCard } from "./PlanCard";
+import { ReleasesCard } from "./ReleasesCard";
 import { RunHistory } from "./RunHistory";
 import type { LiveRun } from "./useDeployLive";
 
@@ -38,8 +39,11 @@ export function DeploymentDetail({
 }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<"run" | "cancel" | "delete" | null>(null);
+  const [rollbackRunId, setRollbackRunId] = useState<string | null>(null);
   const running = live?.status === "running";
+  const releases = d.layout === "releases";
   const plan = planSteps(d);
+  const livePlan = releases && live && live.runId === rollbackRunId ? rollbackPlan(d) : plan;
 
   const start = async (rollback?: DeploymentRun) => {
     const ok = await confirm(
@@ -52,7 +56,9 @@ export function DeploymentDetail({
           }
         : {
             title: `${d.name} dağıtılsın mı?`,
-            body: `${d.branch} dalı ${d.directory} dizinine çekilecek ve özetteki komutlar sırayla çalışacak.`,
+            body: releases
+              ? `${d.branch} dalı ${d.directory}/releases altında yeni bir sürüme alınacak ve derlenecek. Derleme başarılı olursa current bu sürüme geçirilir; sağlık kontrolü başarısız olursa önceki sürüme otomatik dönülür.`
+              : `${d.branch} dalı ${d.directory} dizinine çekilecek ve özetteki komutlar sırayla çalışacak.`,
             confirmLabel: "Dağıt",
           },
     );
@@ -63,6 +69,28 @@ export function DeploymentDetail({
       onAdopt(runId);
     } catch (e) {
       toast.err("Dağıtım başlatılamadı", errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const rollbackTo = async (target: DeploymentRelease, active: string | null) => {
+    const ok = await confirm({
+      title: `${target.name} sürümüne dönülsün mü?`,
+      body: `${d.directory}/current bağlantısı ${active ?? "—"} yerine ${target.name} (${target.commit}) sürümünü gösterecek${
+        d.pm2Name ? ` ve PM2 uygulaması ${d.pm2Name} yeniden yüklenecek` : ""
+      }. Yeniden derleme yapılmaz; sürüm dizini olduğu gibi kullanılır.`,
+      danger: true,
+      confirmLabel: "Sürüme dön",
+    });
+    if (!ok) return;
+    setBusy("run");
+    try {
+      const runId = await deployApi.rollback(d.id, target.name);
+      setRollbackRunId(runId);
+      onAdopt(runId);
+    } catch (e) {
+      toast.err("Geri alma başlatılamadı", errorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -129,17 +157,18 @@ export function DeploymentDetail({
       {live && (
         <LiveRunView
           live={live}
-          plan={plan}
+          plan={livePlan}
           busy={busy === "cancel"}
           onCancel={cancel}
           onAnalyze={() => analyze(d, live.log, "son çalıştırma")}
         />
       )}
+      {releases && <ReleasesCard d={d} running={running} onRollback={rollbackTo} />}
       <PlanCard d={d} plan={plan} />
       <RunHistory
         deploymentId={d.id}
         running={running}
-        onRollback={(r) => start(r)}
+        onRollback={releases ? undefined : (r) => start(r)}
         onAnalyze={(r) => analyze(d, r.log, r.startedAt)}
       />
     </div>

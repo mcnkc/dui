@@ -1,6 +1,7 @@
 import { Input, Select } from "@/components/ui";
 import { Section, SettingRow } from "./Section";
 import { useSettings } from "./useSettings";
+import { DesktopSection } from "./DesktopSection";
 
 export function AlertsSection() {
   const { get, set } = useSettings();
@@ -45,6 +46,7 @@ export function AlertsSection() {
           {pct("alerts.disk", "Kök disk doluluğu")}
         </div>
       </Section>
+      <DesktopSection />
     </>
   );
 }

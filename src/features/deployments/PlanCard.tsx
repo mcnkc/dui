@@ -8,7 +8,11 @@ export function PlanCard({ d, plan }: { d: Deployment; plan: PlanStep[] }) {
     <div className="card">
       <div className="ch mb-3">
         <h2>Çalışacak adımlar</h2>
-        <span>sırayla, {d.directory} içinde · giriş kabuğuyla</span>
+        <span>
+          sırayla,{" "}
+          {d.layout === "releases" ? `${d.directory}/releases altında yeni sürümde` : `${d.directory} içinde`}{" "}
+          · giriş kabuğuyla
+        </span>
       </div>
       <ol className="flex flex-col gap-3">
         {plan.map((s, i) => (
@@ -31,8 +35,16 @@ export function PlanCard({ d, plan }: { d: Deployment; plan: PlanStep[] }) {
         <dd className="mono text-t2">{d.pm2Name || "—"}</dd>
         <dt className="text-t3">Sağlık kontrolü</dt>
         <dd className="mono truncate text-t2">{d.healthUrl || "—"}</dd>
+        <dt className="text-t3">Düzen</dt>
+        <dd className="text-t2">
+          {d.layout === "releases"
+            ? "sürümler (releases/ + current)"
+            : "yerinde (eski düzen, tek git kopyası)"}
+        </dd>
         <dt className="text-t3">Saklanacak sürüm</dt>
-        <dd className="text-t2">{d.keepReleases}</dd>
+        <dd className="text-t2">
+          {d.layout === "releases" ? `${d.keepReleases} + etkin sürüm` : "kullanılmıyor"}
+        </dd>
       </dl>
     </div>
   );

@@ -1,5 +1,5 @@
 import { call } from "@/lib/ipc";
-import type { Conversation, TranscriptItem } from "@/types";
+import type { Conversation, StepBackup, TranscriptItem } from "@/types";
 
 export const aiApi = {
   status: () => call<{ configured: boolean }>("ai_status"),
@@ -14,4 +14,8 @@ export const aiApi = {
   transcript: (conversationId: string) => call<TranscriptItem[]>("ai_transcript", { conversationId }),
   remove: (conversationId: string) => call<void>("ai_conversation_delete", { conversationId }),
   running: (conversationId: string) => call<boolean>("ai_running", { conversationId }),
+  /** Undo an AI file change. Fails with kind "conflict" when the file changed since; `force` overrides. */
+  undo: (backupId: string, force: boolean) => call<StepBackup>("ai_undo", { backupId, force }),
+  notes: (serverId: string) => call<string>("ai_notes_get", { serverId }),
+  setNotes: (serverId: string, content: string) => call<string>("ai_notes_set", { serverId, content }),
 };
