@@ -4,7 +4,7 @@ _Son güncelleme: 2026-12-12_
 
 ## Güncel durum
 
-Milestone 1–8'in tamamı uygulandı. Milestone 9 (cila ve sürüm) kısmen yapıldı: statik doğrulamalar, testler ve güvenlik incelemesi düzeltmeleri tamam. Gerçek sunuculara karşı manuel uçtan uca doğrulama ve platform paketleme testleri yapılmadı (aşağıya bakın).
+Milestone 1–8'in tamamı uygulandı. Milestone 9 (cila ve sürüm) kısmen yapıldı: statik doğrulamalar, testler ve güvenlik incelemesi düzeltmeleri tamam. Gerçek bir sunucuya karşı salt-okuma uçtan uca test geçti ve Windows paketleri üretildi; yazma akışları ve arayüzün elle denenmesi henüz yapılmadı (aşağıya bakın).
 
 ## Tamamlananlar
 
@@ -82,10 +82,25 @@ Milestone 1–8'in tamamı uygulandı. Milestone 9 (cila ve sürüm) kısmen yap
 
 ## Gerçek ortamda doğrulanması gerekenler
 
-Bu ortamda Linux sunucu, Docker veya WSL olmadığı için şunlar yalnızca statik kontroller ve birim testleriyle doğrulandı:
-- Gerçek bir Linux sunucuya karşı SFTP, PTY (vim/htop), PM2, systemd, UFW, paket yöneticileri, tüneller ve dağıtım akışları.
+### Gerçek sunucuda doğrulananlar (2026-12-12)
+
+`src-tauri/tests/real_server.rs` (varsayılan olarak `#[ignore]`) uygulamanın kendi Rust kodunu gerçek bir Ubuntu 24.04 sunucusuna karşı **salt-okuma** çalıştırır; sunucuda hiçbir şey değiştirmez:
+
+```
+DUI_REAL_HOST=<ip> DUI_REAL_USER=root DUI_REAL_KEY=~/.ssh/id_rsa \
+  cargo test --test real_server -- --ignored --nocapture
+```
+
+32/32 adım geçti: bilinmeyen host key reddi (parmak izi `known_hosts` ile aynı), RSA anahtarıyla bağlantı (ConnectionManager üzerinden), exec / exec_privileged, sistem bilgisi, diskler, bellek, metrikler (CPU% ikinci örnekte), süreçler, systemd servis listesi/durumu, kullanıcılar, crontab, saat dilimleri, PM2 (`jlist`), dinleyen portlar, bağlantılar, UFW durumu, ping, DNS, journal/auth/syslog logları, SFTP (home, listeleme, stat, okuma, dizin boyutu, checksum, uid/gid adları) ve PTY kabuk (komut + `tput cols`).
+
+Windows'ta `npx tauri build` başarılı: `DUI_0.1.0_x64_en-US.msi` ve `DUI_0.1.0_x64-setup.exe` üretildi.
+
+### Hâlâ doğrulanmamış olanlar
+
+- Yazma/değişiklik yapan akışlar: SFTP yazma/yükleme/silme, editör kaydetme, servis/PM2 eylemleri, UFW kuralları, paket kurulumu, crontab yazma, tüneller ve dağıtım.
+- Arayüzün gerçek sunucuyla elle uçtan uca kullanımı (vim/htop dahil).
 - Gerçek bir API anahtarıyla Gemini function-calling döngüsü.
-- Linux'ta Secret Service ve macOS'ta Keychain davranışı; `tauri build` ile platform paketleri.
+- Linux'ta Secret Service ve macOS'ta Keychain davranışı; Linux/macOS paketleri.
 
 ## Bilinen sınırlamalar
 
