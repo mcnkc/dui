@@ -107,6 +107,11 @@ const MODES: { id: AiMode; title: string; body: string }[] = [
     title: "Akıllı onay",
     body: "Salt okunur ve düşük riskli işlemler (ör. klasör oluşturma) otomatik; orta ve üstü onay ister.",
   },
+  {
+    id: "auto",
+    title: "Güven skoruyla otomatik",
+    body: "Bağımsız güvenlik incelemesinden geçen adımlar otomatik; şüpheli olanlar ve kritik işlemler onay ister.",
+  },
   { id: "manual", title: "Elle yürütme", body: "AI yalnızca plan yapar; her adımı siz başlatırsınız." },
 ];
 

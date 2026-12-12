@@ -26,6 +26,26 @@ pub struct ModelTurn {
     pub content: Value,
     pub text: String,
     pub calls: Vec<FunctionCall>,
+    /// Token counts reported for this request, when the provider sends them.
+    pub usage: Option<Usage>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    /// Tokens of the whole request (system prompt, history, tools): how full the context is.
+    pub prompt_tokens: u64,
+    pub total_tokens: u64,
+}
+
+impl Usage {
+    pub fn from_gemini(v: &Value) -> Option<Self> {
+        let p = v.get("promptTokenCount")?.as_u64()?;
+        Some(Self {
+            prompt_tokens: p,
+            total_tokens: v["totalTokenCount"].as_u64().unwrap_or(p),
+        })
+    }
 }
 
 pub trait AiProvider: Send + Sync {

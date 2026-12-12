@@ -140,7 +140,11 @@ export function useFileActions(serverId: string, cwd: string, navigate: (path: s
           /* fall back to metadata only */
         }
       }
-      useAi.getState().setAttachment({ label: e.path, content });
+      useAi.getState().setAttachment({
+        label: e.path,
+        content,
+        source: { kind: isDirLike(e) ? "dir" : "file", serverId, path: e.path },
+      });
       useUi.getState().setAiOpen(true);
     };
 

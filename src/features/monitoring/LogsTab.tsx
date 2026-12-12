@@ -107,6 +107,7 @@ export function LogsTab() {
     useAi.getState().setAttachment({
       label: `Günlük · ${sourceLabel(form)} (son ${tail.length} satır)`,
       content: tail.join("\n"),
+      source: { kind: "page", page: "monitoring" },
     });
     useUi.getState().setAiOpen(true);
   };

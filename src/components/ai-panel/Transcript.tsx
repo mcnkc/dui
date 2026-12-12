@@ -1,10 +1,13 @@
-import { ListChecks, Sparkles } from "lucide-react";
+import { CheckCheck, ListChecks, Paperclip, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
-import type { StepView, TranscriptItem } from "@/types";
+import type { AttachmentRef, StepView, TranscriptItem } from "@/types";
+import { openAttachmentSource } from "./attachments";
 import { RichText } from "./RichText";
 import { ApprovalCard, StepRow } from "./StepRow";
 
-type Block = { kind: "user"; text: string } | { kind: "assistant"; parts: ReactNode[] };
+type Block =
+  | { kind: "user"; text: string; attachments?: AttachmentRef[]; approveAll?: boolean }
+  | { kind: "assistant"; parts: ReactNode[] };
 
 /** Groups transcript items into the reference layout: user bubbles + assistant blocks with step lists. */
 export function Transcript({ items, serverName }: { items: TranscriptItem[]; serverName: string }) {
@@ -40,7 +43,7 @@ export function Transcript({ items, serverName }: { items: TranscriptItem[]; ser
     if (it.kind === "user") {
       flushSteps();
       current = null;
-      blocks.push({ kind: "user", text: it.text });
+      blocks.push({ kind: "user", text: it.text, attachments: it.attachments, approveAll: it.approveAll });
     } else if (it.kind === "step") {
       assistant();
       steps.push(it.step);
@@ -68,8 +71,30 @@ export function Transcript({ items, serverName }: { items: TranscriptItem[]; ser
     <>
       {blocks.map((b, i) =>
         b.kind === "user" ? (
-          <div key={i} className="u">
-            {b.text}
+          <div key={i} className="flex max-w-[86%] flex-col items-end gap-1 self-end">
+            {!!b.attachments?.length && (
+              <div className="flex flex-wrap justify-end gap-1">
+                {b.attachments.map((a) => (
+                  <button
+                    key={a.label}
+                    type="button"
+                    disabled={!a.source}
+                    title={a.source ? "Kaynağa git" : a.label}
+                    className="flex max-w-full items-center gap-1 rounded-md border border-ln bg-s1 px-1.5 py-0.5 text-[11px] text-t2 enabled:hover:border-ln2 enabled:hover:text-t1"
+                    onClick={() => openAttachmentSource(a.source)}
+                  >
+                    <Paperclip className="!size-3 flex-none text-ac" />
+                    <span className="truncate">{a.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="u !max-w-full">{b.text}</div>
+            {b.approveAll && (
+              <span className="flex items-center gap-1 text-[11px] text-t3">
+                <CheckCheck className="!size-3 text-ac" /> Tümünü onayla
+              </span>
+            )}
           </div>
         ) : (
           <div key={i} className="a">

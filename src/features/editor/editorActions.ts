@@ -88,7 +88,11 @@ export async function acknowledgeRemote(id: string): Promise<void> {
 export function askAiAboutTab(t: EditorTab) {
   const max = 30_000;
   const body = t.content.length > max ? `${t.content.slice(0, max)}\n… (kısaltıldı)` : t.content;
-  useAi.getState().setAttachment({ label: t.path, content: body });
+  useAi.getState().setAttachment({
+    label: t.path,
+    content: body,
+    source: { kind: "file", serverId: t.serverId, path: t.path },
+  });
   useUi.getState().setAiOpen(true);
 }
 

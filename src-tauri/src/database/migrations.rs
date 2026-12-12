@@ -145,6 +145,8 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // v3 — release-based deployments; existing rows keep the legacy in-place layout
     "ALTER TABLE deployments ADD COLUMN layout TEXT NOT NULL DEFAULT 'inplace';",
+    // v4 — last token usage of an AI conversation (JSON), for the context gauge
+    "ALTER TABLE ai_conversations ADD COLUMN usage TEXT;",
 ];
 
 pub fn run(conn: &Connection) -> AppResult<()> {

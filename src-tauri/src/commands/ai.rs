@@ -1,4 +1,4 @@
-use crate::ai::{AiService, Approval, TranscriptItem};
+use crate::ai::{AiService, Approval, SendExtra, TranscriptItem};
 use crate::core::error::AppResult;
 use crate::core::state::State;
 use crate::database::repo::ai as repo;
@@ -34,8 +34,24 @@ pub async fn ai_send(
     server_id: String,
     text: String,
     context: Option<String>,
+    extra: Option<SendExtra>,
 ) -> AppResult<String> {
-    state.ai.send(conversation_id, server_id, text, context)
+    state.ai.send(
+        conversation_id,
+        server_id,
+        text,
+        context,
+        extra.unwrap_or_default(),
+    )
+}
+
+/// Last reported token usage of a conversation (for the context gauge), if any.
+#[tauri::command]
+pub async fn ai_usage(
+    state: State<'_>,
+    conversation_id: String,
+) -> AppResult<Option<serde_json::Value>> {
+    state.db.with(|c| repo::usage(c, &conversation_id))
 }
 
 #[tauri::command]

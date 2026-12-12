@@ -37,6 +37,9 @@ pub enum AiMode {
     Smart,
     /// AI only plans; the user triggers each step manually.
     Manual,
+    /// Auto-run when the independent safety review scores the step as safe; anything the
+    /// review doubts (or cannot judge) falls back to an approval.
+    Auto,
 }
 
 impl AiMode {
@@ -45,12 +48,14 @@ impl AiMode {
             AiMode::Ask => "ask",
             AiMode::Smart => "smart",
             AiMode::Manual => "manual",
+            AiMode::Auto => "auto",
         }
     }
     pub fn parse(s: &str) -> Self {
         match s {
             "smart" => AiMode::Smart,
             "manual" => AiMode::Manual,
+            "auto" => AiMode::Auto,
             _ => AiMode::Ask,
         }
     }

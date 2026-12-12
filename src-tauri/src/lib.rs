@@ -209,6 +209,7 @@ pub fn run() {
             commands::ai::ai_undo,
             commands::ai::ai_notes_get,
             commands::ai::ai_notes_set,
+            commands::ai::ai_usage,
         ])
         .run(tauri::generate_context!())
         .expect("DUI başlatılamadı");

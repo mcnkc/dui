@@ -43,6 +43,9 @@ pub fn decide(mode: AiMode, risk: Risk) -> Decision {
             Risk::ReadOnly | Risk::Low => Decision::Auto,
             _ => Decision::Approve,
         },
+        // Provisional: the caller requires a passing safety review for anything that is
+        // not read-only, and falls back to Approve when there is none.
+        AiMode::Auto => Decision::Auto,
     }
 }
 
@@ -59,7 +62,9 @@ mod tests {
         assert_eq!(decide(AiMode::Smart, Risk::Critical), Decision::Confirm);
         assert_eq!(decide(AiMode::Manual, Risk::ReadOnly), Decision::Manual);
         assert_eq!(decide(AiMode::Manual, Risk::Critical), Decision::Manual);
-        for m in [AiMode::Ask, AiMode::Smart, AiMode::Manual] {
+        assert_eq!(decide(AiMode::Auto, Risk::High), Decision::Auto);
+        assert_eq!(decide(AiMode::Auto, Risk::Critical), Decision::Confirm);
+        for m in [AiMode::Ask, AiMode::Smart, AiMode::Manual, AiMode::Auto] {
             assert_eq!(decide(m, Risk::Blocked), Decision::Block);
         }
     }

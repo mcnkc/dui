@@ -75,3 +75,30 @@ describe("ai store", () => {
     expect(useAi.getState().items[0]).toMatchObject({ step: { backup: { restoredAt: "x" } } });
   });
 });
+
+describe("chat isolation", () => {
+  it("a new chat ignores events of the chat that is still running", () => {
+    const { apply, setConversation } = useAi.getState();
+    apply({ conversationId: "c1", type: "turnStarted" });
+    setConversation(null, []);
+    apply({ conversationId: "c1", type: "text", text: "eski sohbet" });
+    apply({ conversationId: "c1", type: "turnStarted" });
+    expect(useAi.getState().items).toHaveLength(0);
+    expect(useAi.getState().conversationId).toBeNull();
+    expect(useAi.getState().running).toBe(false);
+  });
+
+  it("switching chats clears pending attachments", () => {
+    useAi.getState().setAttachment({ label: "/etc/hosts", content: "x" });
+    useAi.getState().setConversation("c2", []);
+    expect(useAi.getState().attachments).toEqual([]);
+  });
+
+  it("keeps several attachments, replacing one with the same label", () => {
+    const { setAttachment } = useAi.getState();
+    setAttachment({ label: "a", content: "1" });
+    setAttachment({ label: "b", content: "2" });
+    setAttachment({ label: "a", content: "3" });
+    expect(useAi.getState().attachments.map((a) => a.content)).toEqual(["2", "3"]);
+  });
+});

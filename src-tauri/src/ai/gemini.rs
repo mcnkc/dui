@@ -1,6 +1,6 @@
 //! Google Gemini provider (generateContent + function calling).
 
-use super::provider::{parse_content, AiProvider, ModelTurn, ToolDeclaration};
+use super::provider::{parse_content, AiProvider, ModelTurn, ToolDeclaration, Usage};
 use super::stream::{Assembler, SseParser};
 use crate::core::error::{AppError, AppResult};
 use serde_json::{json, Value};
@@ -26,6 +26,10 @@ static CLIENT: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::n
 });
 
 /// Set when the model rejects `thinkingConfig`; later requests then omit it.
+/// inputTokenLimit per model, filled by `resolve_model` (for the context gauge).
+static LIMITS: once_cell::sync::Lazy<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+    once_cell::sync::Lazy::new(Default::default);
+
 static NO_THINKING_CONFIG: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 const BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
@@ -46,6 +50,15 @@ impl Gemini {
         }
     }
 
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+
+    /// Input token limit of a model, as reported when it was resolved.
+    pub fn input_limit(model: &str) -> Option<u64> {
+        LIMITS.lock().ok()?.get(model).copied()
+    }
+
     /// Validate the key and pick the first model it can access.
     pub async fn resolve_model(api_key: &str) -> AppResult<String> {
         let mut last = String::new();
@@ -58,6 +71,11 @@ impl Gemini {
                 .await?;
             let status = res.status();
             if status.is_success() {
+                let info: Value = res.json().await.unwrap_or(Value::Null);
+                if let (Some(limit), Ok(mut l)) = (info["inputTokenLimit"].as_u64(), LIMITS.lock())
+                {
+                    l.insert((*m).to_string(), limit);
+                }
                 return Ok((*m).to_string());
             }
             let body: Value = res.json().await.unwrap_or(Value::Null);
@@ -286,6 +304,7 @@ impl Gemini {
             content,
             text,
             calls,
+            usage: asm.usage.as_ref().and_then(Usage::from_gemini),
         })
     }
 }
@@ -339,6 +358,7 @@ impl AiProvider for Gemini {
                 content,
                 text,
                 calls,
+                usage: Usage::from_gemini(&v["usageMetadata"]),
             });
         }
     }

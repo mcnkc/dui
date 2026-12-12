@@ -1,6 +1,6 @@
 [package]
 name = "dui"
-version = "0.1.1"
+version = "0.1.2"
 description = "DUI – Linux server management client"
 license = "AGPL-3.0-only"
 edition = "2021"

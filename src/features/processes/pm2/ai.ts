@@ -28,6 +28,7 @@ export async function diagnoseWithAi(serverId: string, app: Pm2App) {
   }
   useAi.getState().setAttachment({
     label: `PM2 · ${app.name} teşhisi`,
+    source: { kind: "page", page: "processes" },
     content: `PM2 uygulaması\n${describeApp(app)}\n\nSon 100 err günlüğü satırı:\n${errLog}`,
   });
   useUi.getState().setAiOpen(true);

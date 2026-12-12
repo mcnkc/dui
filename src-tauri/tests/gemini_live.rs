@@ -51,6 +51,13 @@ async fn gemini_tool_round_trip() {
         "expected a tool call, got text {:?}",
         first.text
     );
+    let u = first.usage.expect("usageMetadata");
+    let limit = Gemini::input_limit(g.model());
+    println!(
+        "usage prompt={} total={} limit={limit:?}",
+        u.prompt_tokens, u.total_tokens
+    );
+    assert!(u.prompt_tokens > 0 && limit.is_some());
     contents.push(first.content.clone());
     let fake = serde_json::json!({ "disks": [{ "mount": "/", "size": "58G", "used": "30G", "usePercent": 52 }] });
     contents.push(function_responses(
@@ -187,6 +194,11 @@ async fn gemini_stream_tool_round_trip() {
         .generate_stream(sys, &contents, &tools, |d| deltas.push(d.to_string()))
         .await
         .expect("stream turn 1");
+    let su = first.usage.expect("stream usageMetadata");
+    println!(
+        "stream usage prompt={} total={}",
+        su.prompt_tokens, su.total_tokens
+    );
     println!(
         "stream turn1 {} ms deltas={} calls={:?} shape={:?}",
         t.elapsed().as_millis(),

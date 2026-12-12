@@ -19,6 +19,7 @@ import type { LiveRun } from "./useDeployLive";
 function analyze(d: Deployment, log: string, when: string) {
   useAi.getState().setAttachment({
     label: `${d.name} dağıtımı başarısız · ${when}`,
+    source: { kind: "page", page: "deployments" },
     content: `Depo: ${d.repoUrl} (${d.branch})\nDizin: ${d.directory}\n\nGünlüğün son kısmı:\n${logTail(log)}`,
   });
   useUi.getState().setAiOpen(true);

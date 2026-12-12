@@ -218,6 +218,7 @@ export function ServerFields({
           <Select value={value.aiMode ?? "ask"} onChange={(e) => set("aiMode", e.target.value as AiMode)}>
             <option value="ask">Her işlemden önce sor</option>
             <option value="smart">Akıllı onay</option>
+            <option value="auto">Güven skoruyla otomatik</option>
             <option value="manual">Elle yürütme</option>
           </Select>
         </FormRow>

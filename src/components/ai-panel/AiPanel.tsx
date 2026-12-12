@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
+  CheckCheck,
   History,
   KeyRound,
   NotebookPen,
@@ -22,22 +23,25 @@ import { aiApi } from "@/services/ai";
 import { useAi } from "@/stores/ai";
 import { toast } from "@/stores/toast";
 import { useUi } from "@/stores/ui";
+import { asksToApproveAll, openAttachmentSource } from "./attachments";
+import { ModeMenu } from "./ModeMenu";
 import { NotesDialog } from "./NotesDialog";
 import { Transcript } from "./Transcript";
-
-const MODE_HINT = {
-  ask: "Değişiklikler her zaman onay ister",
-  smart: "Akıllı onay: salt okunur işlemler otomatik",
-  manual: "Elle yürütme: her adımı siz başlatırsınız",
-} as const;
+import { UsageRing } from "./UsageRing";
 
 export function AiPanel() {
   const open = useUi((s) => s.aiOpen);
   const setOpen = useUi((s) => s.setAiOpen);
   const go = useUi((s) => s.go);
   const { server, connected } = useActiveServer();
-  const { conversationId, items, running, thinking, error, attachment, draft } = useAi();
-  const { setConversation, addUser, setAttachment, setDraft, setRunning } = useAi.getState();
+  const { conversationId, items, running, thinking, error, attachments, draft, usage } = useAi();
+  const { setConversation, addUser, setAttachment, removeAttachment, setDraft, setRunning } =
+    useAi.getState();
+  // "Approve all" chip: suggested from the message text, removable; only Auto mode honours it.
+  const [approveAllOff, setApproveAllOff] = useState(false);
+  const autoMode = server?.aiMode === "auto";
+  const wantsAll = asksToApproveAll(draft);
+  const approveAll = autoMode && wantsAll && !approveAllOff;
   const [histOpen, setHistOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const msgsRef = useRef<HTMLDivElement>(null);
@@ -70,14 +74,21 @@ export function AiPanel() {
   const send = async () => {
     const text = draft.trim();
     if (!text || !server || running) return;
+    // A new chat gets its id now, so only its own events reach this view.
+    const id = conversationId ?? crypto.randomUUID();
+    if (!conversationId) useAi.setState({ conversationId: id });
+    const refs = attachments.map(({ label, source }) => ({ label, source }));
+    const ctx = attachments.length
+      ? attachments.map((a) => `${a.label}\n\n${a.content}`).join("\n\n---\n\n")
+      : null;
+    const all = approveAll;
     setDraft("");
-    addUser(text);
-    const ctx = attachment ? `${attachment.label}\n\n${attachment.content}` : null;
+    setApproveAllOff(false);
+    addUser(text, refs, all);
     setAttachment(null);
     setRunning(true);
     try {
-      const id = await aiApi.send(conversationId, server.id, text, ctx);
-      if (!conversationId) useAi.setState({ conversationId: id });
+      await aiApi.send(id, server.id, text, ctx, { attachments: refs, approveAll: all });
     } catch (e) {
       setRunning(false);
       useAi.setState({ error: errorMessage(e) });
@@ -87,9 +98,14 @@ export function AiPanel() {
   const loadConversation = async (id: string) => {
     setHistOpen(false);
     try {
-      const [t, isRunning] = await Promise.all([aiApi.transcript(id), aiApi.running(id)]);
+      const [t, isRunning, u] = await Promise.all([
+        aiApi.transcript(id),
+        aiApi.running(id),
+        aiApi.usage(id).catch(() => null),
+      ]);
       setConversation(id, t);
       setRunning(isRunning);
+      useAi.getState().setUsage(u);
     } catch (e) {
       toast.err("Sohbet açılamadı", errorMessage(e));
     }
@@ -222,11 +238,47 @@ export function AiPanel() {
           {error && <div className="res !text-err selectable">{error}</div>}
         </div>
         <div className="inp">
-          {attachment && (
-            <div className="mb-2 flex items-center gap-2 rounded-lg border border-ln bg-s1 px-2 py-1 text-[12px] text-t2">
-              <Paperclip className="!size-3.5 text-ac" />
-              <span className="min-w-0 flex-1 truncate">{attachment.label}</span>
-              <button className="ib !size-5" aria-label="Eki kaldır" onClick={() => setAttachment(null)}>
+          {attachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {attachments.map((a, i) => (
+                <span
+                  key={a.label}
+                  className="flex max-w-full items-center gap-1.5 rounded-lg border border-ln bg-s1 py-0.5 pl-2 pr-0.5 text-[12px] text-t2"
+                >
+                  <Paperclip className="!size-3.5 flex-none text-ac" />
+                  <button
+                    type="button"
+                    className="min-w-0 truncate hover:text-t1 hover:underline"
+                    title={a.source ? "Kaynağa git" : a.label}
+                    onClick={() => openAttachmentSource(a.source)}
+                  >
+                    {a.label}
+                  </button>
+                  <button className="ib !size-5" aria-label="Eki kaldır" onClick={() => removeAttachment(i)}>
+                    <X />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {wantsAll && !approveAllOff && (
+            <div
+              className={cn(
+                "mb-2 flex items-start gap-2 rounded-lg border px-2 py-1.5 text-[12px]",
+                autoMode ? "border-ac/40 bg-ac/10 text-t1" : "border-ln bg-s1 text-t3",
+              )}
+            >
+              <CheckCheck className="mt-0.5 !size-3.5 flex-none text-ac" />
+              <span className="min-w-0 flex-1">
+                {autoMode
+                  ? "Bu istek için tüm adımlar onaysız çalışacak. Kritik işlemler ve güvenlik incelemesinin tehlikeli bulduğu adımlar yine sorulur."
+                  : "“Tümünü onayla” yalnızca “Güven skoruyla otomatik” kipinde geçerlidir; bu istekte adımlar yine onay isteyecek."}
+              </span>
+              <button
+                className="ib !size-5 flex-none"
+                aria-label="Tümünü onaylamayı kapat"
+                onClick={() => setApproveAllOff(true)}
+              >
                 <X />
               </button>
             </div>
@@ -246,6 +298,7 @@ export function AiPanel() {
               placeholder={server ? "DUI AI’ya sunucu hakkında sor…" : "Önce bir sunucu seçin"}
               onChange={(e) => {
                 setDraft(e.target.value);
+                if (!e.target.value.trim()) setApproveAllOff(false);
                 e.target.style.height = "auto";
                 e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
               }}
@@ -271,11 +324,12 @@ export function AiPanel() {
               </button>
             )}
           </form>
-          <div className="hint">
-            <span>
-              {server ? (connected ? MODE_HINT[server.aiMode] : "Sunucu bağlı değil — araçlar çalışmaz") : ""}
+          <div className="hint !items-center">
+            {server ? <ModeMenu serverId={server.id} mode={server.aiMode} /> : <span />}
+            <span className="flex items-center gap-3">
+              {server && !connected && <span className="text-warn">Sunucu bağlı değil</span>}
+              <UsageRing usage={usage} />
             </span>
-            <span>Göndermek için Enter</span>
           </div>
         </div>
       </div>

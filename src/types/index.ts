@@ -1,7 +1,7 @@
 // Types mirroring the Rust backend DTOs (serde camelCase).
 
 export type AuthType = "password" | "key" | "agent";
-export type AiMode = "ask" | "smart" | "manual";
+export type AiMode = "ask" | "smart" | "manual" | "auto";
 
 export interface ServerProfile {
   id: string;
@@ -512,7 +512,7 @@ export interface StepBackup {
 }
 
 export type TranscriptItem =
-  | { kind: "user"; text: string }
+  | { kind: "user"; text: string; attachments?: AttachmentRef[]; approveAll?: boolean }
   | { kind: "assistant"; text: string }
   | { kind: "plan"; title: string; steps: string[] }
   | { kind: "step"; step: StepView };
@@ -525,6 +525,25 @@ export interface Conversation {
   updatedAt: string;
 }
 
+/** Where an AI attachment came from; clicking its chip goes back there. */
+export type AttachmentSource =
+  | { kind: "file"; serverId: string; path: string }
+  | { kind: "dir"; serverId: string; path: string }
+  | { kind: "page"; page: string };
+
+/** What a message shows for an attachment (its content goes to the model separately). */
+export interface AttachmentRef {
+  label: string;
+  source?: AttachmentSource;
+}
+
+/** Last token usage of a conversation; limit is the model's input window, when known. */
+export interface AiUsage {
+  promptTokens: number;
+  totalTokens: number;
+  limit: number | null;
+}
+
 export type AiEvent = { conversationId: string } & (
   | { type: "turnStarted" }
   | { type: "thinking" }
@@ -534,6 +553,7 @@ export type AiEvent = { conversationId: string } & (
   | { type: "plan"; title: string; steps: string[] }
   | { type: "step"; step: StepView }
   | { type: "error"; message: string }
+  | { type: "usage"; usage: AiUsage }
   | { type: "turnFinished"; status: "done" | "cancelled" | "error" }
 );
 

@@ -16,7 +16,7 @@ export function useSystemInfo() {
 
 /** Attach context to the AI panel and open it. */
 export function askAi(label: string, content: string) {
-  useAi.getState().setAttachment({ label, content });
+  useAi.getState().setAttachment({ label, content, source: { kind: "page", page: "system" } });
   useUi.getState().setAiOpen(true);
 }
 

@@ -37,6 +37,7 @@ const COLS: { key: SortKey; label: string; right?: boolean }[] = [
 function askAi(p: ProcessInfo) {
   useAi.getState().setAttachment({
     label: `Süreç · ${p.command} (${p.pid})`,
+    source: { kind: "page", page: "processes" },
     content: [
       `PID: ${p.pid} (üst PID ${p.ppid})`,
       `Kullanıcı: ${p.user}`,

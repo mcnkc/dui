@@ -228,6 +228,28 @@ pub fn backup_prune(
     Ok(n)
 }
 
+/// Store the latest token usage of a conversation (JSON: promptTokens, totalTokens, limit).
+pub fn set_usage(c: &Connection, id: &str, usage: &Value) -> AppResult<()> {
+    c.execute(
+        "UPDATE ai_conversations SET usage=?2 WHERE id=?1",
+        params![id, usage.to_string()],
+    )?;
+    Ok(())
+}
+
+pub fn usage(c: &Connection, id: &str) -> AppResult<Option<Value>> {
+    use rusqlite::OptionalExtension;
+    let s: Option<String> = c
+        .query_row(
+            "SELECT usage FROM ai_conversations WHERE id=?1",
+            [id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(s.and_then(|s| serde_json::from_str(&s).ok()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

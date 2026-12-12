@@ -17,6 +17,7 @@ use crate::database::Db;
 use crate::models::{new_id, AiMode};
 use crate::monitoring::Monitor;
 use crate::network::TunnelManager;
+use crate::security::risk::Risk;
 use crate::security::secrets;
 use crate::sftp::TransferManager;
 use crate::ssh::ConnectionManager;
@@ -68,10 +69,23 @@ pub struct StepView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TranscriptItem {
-    User { text: String },
-    Assistant { text: String },
-    Plan { title: String, steps: Vec<String> },
-    Step { step: Box<StepView> },
+    User {
+        text: String,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Value>,
+        #[serde(rename = "approveAll", skip_serializing_if = "std::ops::Not::not")]
+        approve_all: bool,
+    },
+    Assistant {
+        text: String,
+    },
+    Plan {
+        title: String,
+        steps: Vec<String>,
+    },
+    Step {
+        step: Box<StepView>,
+    },
 }
 
 pub struct AiService {
@@ -168,14 +182,19 @@ impl AiService {
         server_id: String,
         text: String,
         context: Option<String>,
+        extra: SendExtra,
     ) -> AppResult<String> {
         if text.trim().is_empty() {
             return Err(AppError::Validation("mesaj boş".into()));
         }
         let conv = match conversation_id {
             Some(id) if self.db.with(|c| repo::exists(c, &id))? => id,
-            _ => {
-                let id = new_id();
+            other => {
+                // A new chat may bring its own id, so the UI can route events to it from
+                // the first one on (and never mix them with another running chat).
+                let id = other
+                    .filter(|i| uuid::Uuid::parse_str(i).is_ok())
+                    .unwrap_or_else(new_id);
                 let title: String = text.trim().chars().take(60).collect();
                 self.db
                     .with(|c| repo::create(c, &id, Some(&server_id), &title))?;
@@ -200,7 +219,7 @@ impl AiService {
         tokio::spawn(async move {
             this.emit(&cid, json!({ "type": "turnStarted" }));
             let res = this
-                .run_turn(&cid, &server_id, &text, context.as_deref(), &token)
+                .run_turn(&cid, &server_id, &text, context.as_deref(), &extra, &token)
                 .await;
             let status = match &res {
                 Ok(()) => "done",
@@ -292,6 +311,7 @@ impl AiService {
             AiMode::Ask => "Her değiştirici işlem için kullanıcı onayı istenir.",
             AiMode::Smart => "Salt okunur ve düşük riskli işlemler otomatik çalışır; diğerleri onay ister.",
             AiMode::Manual => "Her adımı kullanıcı elle tetikler; sen yalnızca planlarsın ve araç çağrısı önerirsin.",
+            AiMode::Auto => "Bağımsız güvenlik incelemesinden geçen adımlar otomatik çalışır; şüpheli olanlar kullanıcı onayı ister.",
         };
         format!(
             "Sen DUI AI'sın: DUI masaüstü uygulamasında Linux sunucularını yöneten bir asistansın.\n\
@@ -318,6 +338,7 @@ impl AiService {
         server_id: &str,
         text: &str,
         context: Option<&str>,
+        extra: &SendExtra,
         cancel: &CancellationToken,
     ) -> AppResult<()> {
         let provider = self.provider().await?;
@@ -331,16 +352,26 @@ impl AiService {
             .db
             .with(|c| repo::messages(c, cid))?
             .into_iter()
-            .map(|(_, v)| v)
+            .map(|(_, v)| strip_ui_meta(v))
             .collect();
         let mut parts = vec![json!({ "text": text })];
         if let Some(ctx) = context.filter(|c| !c.trim().is_empty()) {
-            let ctx: String = ctx.chars().take(30_000).collect();
+            // Up to five attachments of ~30k chars each; keep the total bounded.
+            let ctx: String = ctx.chars().take(80_000).collect();
             parts.push(json!({ "text": format!("{CONTEXT_MARK}\n{ctx}") }));
         }
         let user = json!({ "role": "user", "parts": parts });
-        self.db.with(|c| repo::add_message(c, cid, "user", &user))?;
+        // UI-only metadata (attachment chips, "approve all") is stored with the message
+        // but stripped before anything is sent to the model.
+        let mut stored = user.clone();
+        if !extra.attachments.is_empty() || extra.approve_all {
+            stored[UI_META] =
+                json!({ "attachments": extra.attachments, "approveAll": extra.approve_all });
+        }
+        self.db
+            .with(|c| repo::add_message(c, cid, "user", &stored))?;
         contents.push(user);
+        let limit = gemini::Gemini::input_limit(provider.model());
 
         for _ in 0..MAX_ITERATIONS {
             if cancel.is_cancelled() {
@@ -357,6 +388,11 @@ impl AiService {
             self.db
                 .with(|c| repo::add_message(c, cid, "model", &turn.content))?;
             contents.push(turn.content.clone());
+            if let Some(u) = turn.usage {
+                let usage = json!({ "promptTokens": u.prompt_tokens, "totalTokens": u.total_tokens, "limit": limit });
+                let _ = self.db.with(|c| repo::set_usage(c, cid, &usage));
+                self.emit(cid, json!({ "type": "usage", "usage": usage }));
+            }
             if !turn.text.trim().is_empty() {
                 self.emit(cid, json!({ "type": "text", "text": turn.text }));
             }
@@ -373,6 +409,7 @@ impl AiService {
                         mode,
                         call,
                         text,
+                        extra.approve_all,
                         &provider,
                         cancel,
                     )
@@ -402,6 +439,7 @@ impl AiService {
         mode: AiMode,
         call: &provider::FunctionCall,
         user_request: &str,
+        approve_all: bool,
         gemini: &gemini::Gemini,
         cancel: &CancellationToken,
     ) -> Value {
@@ -472,6 +510,20 @@ impl AiService {
             decision = review::escalate(decision, &r, threshold);
             view.decision = Some(decision);
             view.review = Some(r);
+        }
+        if mode == AiMode::Auto {
+            // Auto mode runs a changing step only on a passing review; without one, ask.
+            if decision == Decision::Auto && plan.risk != Risk::ReadOnly && view.review.is_none() {
+                decision = Decision::Approve;
+            }
+            // "Approve all" in the user's own message skips ordinary approvals, never the
+            // typed confirmation (critical step or a review that found it dangerous) or a block.
+            if approve_all && decision == Decision::Approve {
+                decision = Decision::Auto;
+                view.reasons
+                    .push("kullanıcı bu istekte tümünü onayla dedi".into());
+            }
+            view.decision = Some(decision);
         }
         if decision != Decision::Auto {
             view.status = "awaiting".into();
@@ -823,6 +875,28 @@ fn summarize(v: &Value) -> String {
     s.chars().take(200).collect()
 }
 
+/// Key of the UI-only metadata stored on user messages (never sent to the model).
+const UI_META: &str = "dui";
+
+fn strip_ui_meta(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.remove(UI_META);
+    }
+    v
+}
+
+/// Per-message options from the composer.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendExtra {
+    /// Attachment chips to show on the message: `{label, source?}` (content goes in `context`).
+    #[serde(default)]
+    pub attachments: Vec<Value>,
+    /// The user asked to approve everything for this request (honoured only in Auto mode).
+    #[serde(default)]
+    pub approve_all: bool,
+}
+
 pub fn build_transcript(msgs: &[(String, Value)]) -> Vec<TranscriptItem> {
     let mut out = Vec::new();
     for (role, content) in msgs {
@@ -833,8 +907,14 @@ pub fn build_transcript(msgs: &[(String, Value)]) -> Vec<TranscriptItem> {
             if role == "user" {
                 if let Some(t) = p["text"].as_str() {
                     if !t.starts_with(CONTEXT_MARK) {
+                        let meta = &content[UI_META];
                         out.push(TranscriptItem::User {
                             text: t.to_string(),
+                            attachments: meta["attachments"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default(),
+                            approve_all: meta["approveAll"].as_bool().unwrap_or(false),
                         });
                     }
                 }
@@ -939,7 +1019,7 @@ mod tests {
         ];
         let t = build_transcript(&msgs);
         assert_eq!(t.len(), 5);
-        assert!(matches!(&t[0], TranscriptItem::User { text } if text == "nginx'i kontrol et"));
+        assert!(matches!(&t[0], TranscriptItem::User { text, .. } if text == "nginx'i kontrol et"));
         assert!(matches!(&t[2], TranscriptItem::Plan { steps, .. } if steps.len() == 2));
         assert!(matches!(&t[3], TranscriptItem::Step { step } if step.status == "done"));
     }
@@ -950,5 +1030,23 @@ mod tests {
         assert_eq!(undo_state(Some("abc123"), ai), UndoState::Unchanged);
         assert_eq!(undo_state(Some("ffff"), ai), UndoState::Changed);
         assert_eq!(undo_state(None, ai), UndoState::Missing);
+    }
+
+    #[test]
+    fn user_ui_meta_shows_in_transcript_but_not_to_model() {
+        let stored = json!({
+            "role": "user",
+            "parts": [{ "text": "bak" }, { "text": format!("{CONTEXT_MARK}\n/etc/hosts\n\n127.0.0.1") }],
+            "dui": { "attachments": [{ "label": "/etc/hosts", "source": { "kind": "file", "serverId": "s", "path": "/etc/hosts" } }], "approveAll": true }
+        });
+        let items = build_transcript(&[("user".to_string(), stored.clone())]);
+        assert_eq!(items.len(), 1);
+        let v = serde_json::to_value(&items[0]).unwrap();
+        assert_eq!(v["kind"], "user");
+        assert_eq!(v["attachments"][0]["label"], "/etc/hosts");
+        assert_eq!(v["approveAll"], true);
+        let sent = strip_ui_meta(stored);
+        assert!(sent.get("dui").is_none());
+        assert_eq!(sent["parts"].as_array().unwrap().len(), 2);
     }
 }

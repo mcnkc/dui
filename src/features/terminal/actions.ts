@@ -67,6 +67,7 @@ export function askAiActive(serverName: string) {
   const content = sel || s.bufferText(200);
   if (!content) return toast.info("Gönderilecek terminal çıktısı yok");
   useAi.getState().setAttachment({
+    source: { kind: "page", page: "terminal" },
     label: sel ? `Terminal seçimi · ${serverName}` : `Terminal (son 200 satır) · ${serverName}`,
     content,
   });

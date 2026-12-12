@@ -77,6 +77,8 @@ pub struct Assembler {
     pub block_reason: Option<String>,
     /// Any chunk carried a candidate content.
     pub saw_content: bool,
+    /// Latest `usageMetadata` (the last chunk carries the totals).
+    pub usage: Option<Value>,
 }
 
 fn is_text_part(p: &Value) -> bool {
@@ -91,6 +93,9 @@ impl Assembler {
         let mut delta = String::new();
         if let Some(r) = chunk["promptFeedback"]["blockReason"].as_str() {
             self.block_reason = Some(r.to_string());
+        }
+        if let Some(u) = chunk.get("usageMetadata") {
+            self.usage = Some(u.clone());
         }
         let cand = &chunk["candidates"][0];
         if let Some(r) = cand["finishReason"].as_str() {
