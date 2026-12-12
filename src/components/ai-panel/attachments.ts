@@ -30,4 +30,4 @@ export function openAttachmentSource(src: AttachmentSource | undefined) {
 const APPROVE_ALL_RE =
   /\b(hepsini|tümünü|tumunu|her ?şeyi|her ?seyi|bütün adımları|tüm adımları)\s+onayla|\bonay\s+(sorma|isteme|beklemeden)|\b(sormadan|onaysız)\s+(yap|çalıştır|uygula)|\bapprove\s+(all|everything)\b/i;
 
-export const asksToApproveAll = (text: string) => APPROVE_ALL_RE.test(text);
+export const asksToApproveAll = (text: string) => APPROVE_ALL_RE.test(text.toLocaleLowerCase("tr"));

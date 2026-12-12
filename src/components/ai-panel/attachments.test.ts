@@ -10,6 +10,8 @@ describe("asksToApproveAll", () => {
       "onay sormadan yap",
       "sormadan uygula lütfen",
       "approve all",
+      "HEPSİNİ ONAYLA",
+      "ONAYSIZ UYGULA",
     ])
       expect(asksToApproveAll(t), t).toBe(true);
   });

@@ -409,7 +409,8 @@ impl AiService {
                         mode,
                         call,
                         text,
-                        extra.approve_all,
+                        // The flag comes from the UI; it counts only if the message says so.
+                        extra.approve_all && permissions::asks_to_approve_all(text),
                         &provider,
                         cancel,
                     )
@@ -516,9 +517,14 @@ impl AiService {
             if decision == Decision::Auto && plan.risk != Risk::ReadOnly && view.review.is_none() {
                 decision = Decision::Approve;
             }
-            // "Approve all" in the user's own message skips ordinary approvals, never the
-            // typed confirmation (critical step or a review that found it dangerous) or a block.
-            if approve_all && decision == Decision::Approve {
+            // "Approve all" in the user's own message skips ordinary approvals, but only for
+            // a step the review actually judged and did not call dangerous. A failed or
+            // missing review, a typed confirmation (critical / dangerous) or a block stays.
+            let reviewed_ok = view
+                .review
+                .as_ref()
+                .is_some_and(|r| !r.failed && r.verdict != "dangerous");
+            if approve_all && reviewed_ok && decision == Decision::Approve {
                 decision = Decision::Auto;
                 view.reasons
                     .push("kullanıcı bu istekte tümünü onayla dedi".into());

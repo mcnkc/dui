@@ -49,6 +49,45 @@ pub fn decide(mode: AiMode, risk: Risk) -> Decision {
     }
 }
 
+/// Does the user's message ask to approve every step ("hepsini onayla", "sormadan yap")?
+/// Mirrors the composer's check, so a stray UI flag alone cannot switch approvals off.
+pub fn asks_to_approve_all(text: &str) -> bool {
+    const PHRASES: &[&str] = &[
+        "hepsini onayla",
+        "tümünü onayla",
+        "tumunu onayla",
+        "her şeyi onayla",
+        "herşeyi onayla",
+        "her seyi onayla",
+        "herseyi onayla",
+        "bütün adımları onayla",
+        "tüm adımları onayla",
+        "onay sorma",
+        "onay isteme",
+        "onay beklemeden",
+        "sormadan yap",
+        "sormadan çalıştır",
+        "sormadan uygula",
+        "onaysız yap",
+        "onaysız çalıştır",
+        "onaysız uygula",
+        "approve all",
+        "approve everything",
+    ];
+    // Turkish casing: İ → i and I → ı (plain to_lowercase gives "i̇" and "i").
+    let t: String = text
+        .chars()
+        .map(|c| match c {
+            'İ' => 'i',
+            'I' => 'ı',
+            c => c,
+        })
+        .collect::<String>()
+        .to_lowercase();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    PHRASES.iter().any(|p| t.contains(p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +103,10 @@ mod tests {
         assert_eq!(decide(AiMode::Manual, Risk::Critical), Decision::Manual);
         assert_eq!(decide(AiMode::Auto, Risk::High), Decision::Auto);
         assert_eq!(decide(AiMode::Auto, Risk::Critical), Decision::Confirm);
+        assert!(asks_to_approve_all("nginx'i kur,  HEPSİNİ onayla"));
+        assert!(asks_to_approve_all("onay sormadan yap"));
+        assert!(asks_to_approve_all("ONAYSIZ UYGULA"));
+        assert!(!asks_to_approve_all("hepsini listele"));
         for m in [AiMode::Ask, AiMode::Smart, AiMode::Manual, AiMode::Auto] {
             assert_eq!(decide(m, Risk::Blocked), Decision::Block);
         }
