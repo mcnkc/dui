@@ -7,7 +7,26 @@ use std::time::Duration;
 
 /// Centralised model configuration. The first available model is used; aliases track
 /// Google's current recommended model so users never have to pick one.
-pub const MODEL_CANDIDATES: &[&str] = &["gemini-flash-latest", "gemini-2.5-flash"];
+/// Lite models first: they answer tool-calling turns several times faster than Flash.
+pub const MODEL_CANDIDATES: &[&str] = &[
+    "gemini-flash-lite-latest",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-latest",
+    "gemini-2.5-flash",
+];
+
+/// One pooled HTTPS client for every request: keeps TLS connections warm between turns.
+static CLIENT: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .build()
+        .unwrap_or_default()
+});
+
+/// Set when the model rejects `thinkingConfig`; later requests then omit it.
+static NO_THINKING_CONFIG: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 const BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
 
 pub struct Gemini {
@@ -18,12 +37,9 @@ pub struct Gemini {
 
 impl Gemini {
     pub fn new(api_key: String, model: String) -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(120))
-            .build()
-            .unwrap_or_default();
         Self {
-            client,
+            client: CLIENT.clone(),
+
             api_key,
             model,
         }
@@ -31,14 +47,11 @@ impl Gemini {
 
     /// Validate the key and pick the first model it can access.
     pub async fn resolve_model(api_key: &str) -> AppResult<String> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .build()
-            .unwrap_or_default();
         let mut last = String::new();
         for m in MODEL_CANDIDATES {
-            let res = client
+            let res = CLIENT
                 .get(format!("{BASE}/models/{m}"))
+                .timeout(Duration::from_secs(20))
                 .header("x-goog-api-key", api_key)
                 .send()
                 .await?;
@@ -70,13 +83,18 @@ impl AiProvider for Gemini {
         contents: &[Value],
         tools: &[ToolDeclaration],
     ) -> AppResult<ModelTurn> {
-        let body = json!({
+        use std::sync::atomic::Ordering;
+        let mut body = json!({
             "systemInstruction": { "parts": [{ "text": system }] },
             "contents": contents,
             "tools": [{ "functionDeclarations": tools }],
             "toolConfig": { "functionCallingConfig": { "mode": "AUTO" } },
             "generationConfig": { "temperature": 0.2 }
         });
+        // Thinking adds seconds per turn; tool selection here does not need it.
+        if !NO_THINKING_CONFIG.load(Ordering::Relaxed) {
+            body["generationConfig"]["thinkingConfig"] = json!({ "thinkingBudget": 0 });
+        }
         let url = format!("{BASE}/models/{}:generateContent", self.model);
         let mut attempt = 0;
         loop {
@@ -92,6 +110,20 @@ impl AiProvider for Gemini {
             let v: Value = res.json().await.unwrap_or(Value::Null);
             if (status.as_u16() == 429 || status.as_u16() >= 500) && attempt < 3 {
                 tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
+                continue;
+            }
+            if status.as_u16() == 400
+                && body["generationConfig"].get("thinkingConfig").is_some()
+                && v["error"]["message"]
+                    .as_str()
+                    .is_some_and(|m| m.to_ascii_lowercase().contains("thinking"))
+            {
+                // This model cannot turn thinking off: retry with its default.
+                NO_THINKING_CONFIG.store(true, Ordering::Relaxed);
+                if let Some(g) = body["generationConfig"].as_object_mut() {
+                    g.remove("thinkingConfig");
+                }
+                attempt -= 1;
                 continue;
             }
             if !status.is_success() {

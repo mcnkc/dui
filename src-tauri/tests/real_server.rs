@@ -220,3 +220,112 @@ async fn real_server_read_only() {
     println!("\n{} failure(s)", failures.len());
     assert!(failures.is_empty(), "failures: {failures:#?}");
 }
+
+/// Uploads a 10 MB file to /tmp through the transfer queue, verifies size + sha256,
+/// then deletes it. Writes only under /tmp. Needs DUI_REAL_HOST.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a real server: set DUI_REAL_HOST"]
+async fn real_server_upload_tmp() {
+    use dui_lib::sftp::transfer::JobState;
+    use dui_lib::sftp::TransferManager;
+    use sha2::Digest;
+
+    let host = env("DUI_REAL_HOST").expect("DUI_REAL_HOST");
+    let mb: usize = env("DUI_UPLOAD_MB")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let emitter: SharedEmitter = Arc::new(NoopEmitter);
+    let mgr = ConnectionManager::new(db.clone(), emitter.clone());
+    let input = ServerInput {
+        name: "real".into(),
+        host,
+        port: 22,
+        username: env("DUI_REAL_USER").unwrap_or_else(|| "root".into()),
+        auth_type: AuthType::Key,
+        key_path: env("DUI_REAL_KEY"),
+        group_name: None,
+        tags: vec![],
+        favorite: false,
+        environment: None,
+        ai_mode: None,
+        auto_reconnect: Some(false),
+        secret: None,
+    };
+    let id = db.with(|c| servers::insert(c, &input)).unwrap();
+    let profile = db.with(|c| servers::get(c, &id)).unwrap();
+    if let Err(AppError::HostKeyUnknown(i)) = mgr.test(&profile, None).await {
+        db.with(|c| {
+            hosts::trust(
+                c,
+                &i.host,
+                i.port,
+                &i.key_type,
+                &i.fingerprint,
+                &i.public_key,
+            )
+        })
+        .unwrap();
+    }
+    mgr.connect(&id).await.expect("connect");
+
+    // Pseudo-random, incompressible payload.
+    let mut data = vec![0u8; mb * 1024 * 1024];
+    let mut x: u64 = 0x9E3779B97F4A7C15;
+    for b in data.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *b = x as u8;
+    }
+    let want = hex::encode(sha2::Sha256::digest(&data));
+    let dir = std::env::temp_dir().join(format!("dui-up-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let local = dir.join("dui-upload-test.bin");
+    std::fs::write(&local, &data).unwrap();
+
+    let tm = TransferManager::new(mgr.clone(), db.clone(), emitter);
+    let ids = tm
+        .upload(&id, &[local.to_string_lossy().into_owned()], "/tmp")
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let job = loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let j = tm.list().into_iter().find(|j| j.id == ids[0]).unwrap();
+        if matches!(
+            j.state,
+            JobState::Done | JobState::Error | JobState::Cancelled
+        ) {
+            break j;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(600),
+            "upload hung: {j:?}"
+        );
+    };
+    let secs = started.elapsed().as_secs_f64();
+    println!(
+        "upload {:?} in {secs:.1}s ({:.0} KB/s) err={:?}",
+        job.state,
+        (mb * 1024) as f64 / secs,
+        job.error
+    );
+    let s = mgr
+        .get(&id)
+        .await
+        .expect("session still alive after upload");
+    let remote = "/tmp/dui-upload-test.bin";
+    let got = s
+        .exec(
+            &format!("sha256sum {remote} | cut -d' ' -f1; stat -c %s {remote}; rm -f {remote}"),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    println!("remote: {}", got.stdout.trim().replace('\n', " "));
+    std::fs::remove_dir_all(&dir).ok();
+    mgr.disconnect(&id).await.ok();
+    assert_eq!(job.state, JobState::Done, "{:?}", job.error);
+    assert!(got.stdout.starts_with(&want), "checksum mismatch");
+}

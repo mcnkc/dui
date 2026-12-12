@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+const SFTP_CHECK_EVERY: Duration = Duration::from_secs(10);
 const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,7 +80,8 @@ pub struct ServerSession {
     pub username: String,
     pub handle: Handle<ClientHandler>,
     pub forwards: ForwardTable,
-    sftp: Mutex<Option<Arc<SftpSession>>>,
+    /// Cached SFTP session and when it was last known to be alive.
+    sftp: Mutex<Option<(Arc<SftpSession>, Instant)>>,
     pub connected_at: Instant,
     latency_ms: AtomicU64,
     /// Cancelled when the session is torn down; child tasks (terminals, tunnels) watch it.
@@ -218,14 +220,27 @@ impl ServerSession {
     /// Lazily open (and cache) the SFTP subsystem.
     pub async fn sftp(&self) -> AppResult<Arc<SftpSession>> {
         let mut guard = self.sftp.lock().await;
-        if let Some(s) = guard.as_ref() {
-            return Ok(s.clone());
+        if let Some((s, checked)) = guard.as_mut() {
+            // The SFTP channel can die while SSH stays up (it then fails every request with
+            // "sender dropped"): re-check it at most every 10 s and reopen when it is gone.
+            if checked.elapsed() < SFTP_CHECK_EVERY {
+                return Ok(s.clone());
+            }
+            let alive = tokio::time::timeout(Duration::from_secs(5), s.canonicalize("."))
+                .await
+                .is_ok_and(|r| r.is_ok());
+            if alive {
+                *checked = Instant::now();
+                return Ok(s.clone());
+            }
+            log::warn!("SFTP oturumu yanıt vermiyor, yeniden açılıyor");
+            *guard = None;
         }
         let ch = self.handle.channel_open_session().await?;
         ch.request_subsystem(true, "sftp").await?;
         let s = Arc::new(SftpSession::new(ch.into_stream()).await?);
         s.set_timeout(30);
-        *guard = Some(s.clone());
+        *guard = Some((s.clone(), Instant::now()));
         Ok(s)
     }
 

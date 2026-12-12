@@ -21,6 +21,13 @@ use tokio_util::sync::CancellationToken;
 
 const CHUNK: usize = 256 * 1024;
 const CONCURRENCY: usize = 3;
+/// Backoff (seconds) between automatic retries of a failed transfer.
+const RETRY_DELAYS: [u64; 4] = [2, 5, 10, 20];
+
+/// Temporary name a transfer writes to before the final rename.
+fn part_name(path: &str) -> String {
+    format!("{path}.dui-part")
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -188,7 +195,28 @@ impl TransferManager {
             if let Some(j) = mgr.update(&id, |j| j.state = JobState::Running) {
                 mgr.emit(&j);
             }
-            let res = mgr.run(&id, token).await;
+            // Retry transport failures (SFTP channel dropped, timeouts, reconnects): the
+            // next attempt resumes from the .dui-part file on a fresh SFTP session.
+            let mut attempt = 0usize;
+            let res = loop {
+                let res = mgr.run(&id, token.clone()).await;
+                match &res {
+                    Err(e) if !matches!(e, AppError::Cancelled) && attempt < RETRY_DELAYS.len() => {
+                        log::warn!("aktarım hatası, yeniden denenecek ({}): {e}", attempt + 1);
+                        if let Some(sid) = mgr.update(&id, |_| {}).map(|j| j.server_id) {
+                            if let Ok(s) = mgr.conn.get(&sid).await {
+                                s.reset_sftp().await;
+                            }
+                        }
+                        tokio::select! {
+                            _ = tokio::time::sleep(std::time::Duration::from_secs(RETRY_DELAYS[attempt])) => {}
+                            _ = token.cancelled() => break Err(AppError::Cancelled),
+                        }
+                        attempt += 1;
+                    }
+                    _ => break res,
+                }
+            };
             let paused = mgr
                 .jobs
                 .lock()
@@ -254,17 +282,29 @@ impl TransferManager {
         let started = Instant::now();
         let mut last_emit = Instant::now();
         let mut buf = vec![0u8; CHUNK];
-        let offset = job.transferred;
-        let mut done = offset;
         match job.direction {
             Direction::Upload => {
+                // Write to "<name>.dui-part" and rename at the end, so an interrupted upload
+                // never leaves a truncated file under the real name.
+                let part = part_name(&job.remote_path);
+                let offset = if job.transferred > 0 {
+                    sftp.metadata(part.clone())
+                        .await
+                        .ok()
+                        .and_then(|m| m.size)
+                        .unwrap_or(0)
+                        .min(job.total)
+                } else {
+                    0
+                };
+                let mut done = offset;
                 let mut src = tokio::fs::File::open(&job.local_path).await?;
                 let flags = if offset == 0 {
                     OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
                 } else {
                     OpenFlags::CREATE | OpenFlags::WRITE
                 };
-                let mut dst = sftp.open_with_flags(job.remote_path.clone(), flags).await?;
+                let mut dst = sftp.open_with_flags(part.clone(), flags).await?;
                 if offset > 0 {
                     src.seek(std::io::SeekFrom::Start(offset)).await?;
                     dst.seek(std::io::SeekFrom::Start(offset)).await?;
@@ -283,18 +323,47 @@ impl TransferManager {
                     self.progress(id, done, offset, started, &mut last_emit);
                 }
                 dst.flush().await?;
-                dst.shutdown().await.ok();
+                dst.shutdown().await?;
+                drop(dst);
+                let size = sftp.metadata(part.clone()).await?.size.unwrap_or(0);
+                if size != job.total {
+                    return Err(AppError::Sftp(format!(
+                        "yüklenen boyut uyuşmuyor ({size} / {} bayt)",
+                        job.total
+                    )));
+                }
+                if !matches!(
+                    sftp.posix_rename(part.clone(), job.remote_path.clone())
+                        .await,
+                    Ok(true)
+                ) {
+                    let _ = sftp.remove_file(job.remote_path.clone()).await;
+                    sftp.rename(part, job.remote_path.clone()).await?;
+                }
+                self.update(id, |j| j.transferred = done);
+                Ok(())
             }
             Direction::Download => {
                 if let Some(p) = Path::new(&job.local_path).parent() {
                     tokio::fs::create_dir_all(p).await?;
                 }
+                let part = part_name(&job.local_path);
+                let offset = if job.transferred > 0 {
+                    tokio::fs::metadata(&part)
+                        .await
+                        .map(|m| m.len())
+                        .unwrap_or(0)
+                        .min(job.total)
+                } else {
+                    0
+                };
+                let mut done = offset;
                 let mut src = sftp.open(job.remote_path.clone()).await?;
                 let mut dst = tokio::fs::OpenOptions::new()
                     .create(true)
                     .write(true)
                     .truncate(offset == 0)
-                    .open(&job.local_path)
+                    .open(&part)
                     .await?;
                 if offset > 0 {
                     src.seek(std::io::SeekFrom::Start(offset)).await?;
@@ -314,10 +383,19 @@ impl TransferManager {
                     self.progress(id, done, offset, started, &mut last_emit);
                 }
                 dst.flush().await?;
+                drop(dst);
+                let size = tokio::fs::metadata(&part).await?.len();
+                if size != job.total {
+                    return Err(AppError::Sftp(format!(
+                        "indirilen boyut uyuşmuyor ({size} / {} bayt)",
+                        job.total
+                    )));
+                }
+                tokio::fs::rename(&part, &job.local_path).await?;
+                self.update(id, |j| j.transferred = done);
+                Ok(())
             }
         }
-        self.update(id, |j| j.transferred = done);
-        Ok(())
     }
 
     fn progress(&self, id: &str, done: u64, offset: u64, started: Instant, last: &mut Instant) {
