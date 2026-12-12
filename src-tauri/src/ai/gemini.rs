@@ -7,12 +7,12 @@ use std::time::Duration;
 
 /// Centralised model configuration. The first available model is used; aliases track
 /// Google's current recommended model so users never have to pick one.
-/// Lite models first: they answer tool-calling turns several times faster than Flash.
+/// Lite first: with minimal thinking it answers a tool-calling turn in ~0.5 s, while Flash
+/// takes 10-30 s. Measured 2026-12; the 2.5 models are closed to new keys.
 pub const MODEL_CANDIDATES: &[&str] = &[
     "gemini-flash-lite-latest",
-    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
     "gemini-flash-latest",
-    "gemini-2.5-flash",
 ];
 
 /// One pooled HTTPS client for every request: keeps TLS connections warm between turns.
@@ -92,8 +92,9 @@ impl AiProvider for Gemini {
             "generationConfig": { "temperature": 0.2 }
         });
         // Thinking adds seconds per turn; tool selection here does not need it.
+        // Gemini 3 takes thinkingLevel; "minimal" is the fastest the Lite models accept.
         if !NO_THINKING_CONFIG.load(Ordering::Relaxed) {
-            body["generationConfig"]["thinkingConfig"] = json!({ "thinkingBudget": 0 });
+            body["generationConfig"]["thinkingConfig"] = json!({ "thinkingLevel": "minimal" });
         }
         let url = format!("{BASE}/models/{}:generateContent", self.model);
         let mut attempt = 0;
@@ -112,12 +113,9 @@ impl AiProvider for Gemini {
                 tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
                 continue;
             }
-            if status.as_u16() == 400
-                && body["generationConfig"].get("thinkingConfig").is_some()
-                && v["error"]["message"]
-                    .as_str()
-                    .is_some_and(|m| m.to_ascii_lowercase().contains("thinking"))
-            {
+            // Some models reject a thinking level with a bare "invalid argument", so any 400
+            // while thinkingConfig is set is retried once without it.
+            if status.as_u16() == 400 && body["generationConfig"].get("thinkingConfig").is_some() {
                 // This model cannot turn thinking off: retry with its default.
                 NO_THINKING_CONFIG.store(true, Ordering::Relaxed);
                 if let Some(g) = body["generationConfig"].as_object_mut() {
@@ -128,7 +126,28 @@ impl AiProvider for Gemini {
             }
             if !status.is_success() {
                 let msg = v["error"]["message"].as_str().unwrap_or("bilinmeyen hata");
-                return Err(AppError::Ai(format!("Gemini {}: {msg}", status.as_u16())));
+                // "invalid argument" alone is useless: append which field Google rejected.
+                let detail: Vec<String> = v["error"]["details"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|d| d["fieldViolations"].as_array().cloned().unwrap_or_default())
+                    .filter_map(|f| {
+                        let field = f["field"].as_str().unwrap_or("");
+                        let desc = f["description"].as_str().unwrap_or("");
+                        (!field.is_empty() || !desc.is_empty()).then(|| format!("{field}: {desc}"))
+                    })
+                    .collect();
+                log::warn!("Gemini {} yanıtı: {v}", status.as_u16());
+                let extra = if detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", detail.join("; "))
+                };
+                return Err(AppError::Ai(format!(
+                    "Gemini {}: {msg}{extra}",
+                    status.as_u16()
+                )));
             }
             let cand = &v["candidates"][0];
             let content = cand["content"].clone();
