@@ -197,6 +197,41 @@ fn truncate(s: String) -> (String, bool) {
     (format!("{}\n…[kısaltıldı]", &s[..cut]), true)
 }
 
+/// Resolve an AI-supplied path on the server before touching it. Rejects `..`, symlinked
+/// leaves and any path whose real location is more sensitive than the one that was
+/// approved (the approval card was based on the lexical path).
+async fn resolve_ai_path(s: &ServerSession, raw: &str, write: bool) -> AppResult<String> {
+    validate::remote_path(raw)?;
+    if raw.split('/').any(|seg| seg == "..") {
+        return Err(AppError::Validation("'..' içeren yollar AI araçlarında kabul edilmez".into()));
+    }
+    let lexical = validate::normalize_remote(raw)?;
+    let sftp = s.sftp().await?;
+    let parent = sftp::parent(&lexical);
+    let name = lexical.rsplit('/').next().unwrap_or_default().to_string();
+    let real_parent = match sftp.canonicalize(parent.clone()).await {
+        Ok(p) => p.to_string(),
+        // parent may not exist yet (create_file creates it); fall back to the lexical parent
+        Err(_) if write => parent.clone(),
+        Err(e) => return Err(e.into()),
+    };
+    let resolved = sftp::join(&real_parent, &name);
+    if let Ok(meta) = sftp.symlink_metadata(resolved.clone()).await {
+        if meta.is_symlink() {
+            return Err(AppError::Validation(format!("{resolved} sembolik bağ; AI araçları bağları izlemez")));
+        }
+    }
+    let escalated = if write {
+        validate::is_sensitive_write(&resolved) && !validate::is_sensitive_write(&lexical)
+    } else {
+        validate::is_sensitive_read(&resolved) && !validate::is_sensitive_read(&lexical)
+    };
+    if escalated {
+        return Err(AppError::Validation(format!("yol gerçekte hassas bir konuma çözülüyor ({resolved}); işlem durduruldu")));
+    }
+    Ok(resolved)
+}
+
 /// Execute a tool. Only called after the Permission Manager allowed it.
 pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<Value> {
     let s = &*ctx.session;
@@ -214,7 +249,8 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
         }
         "read_file" => {
             let max = args["max_bytes"].as_u64().unwrap_or(65536).min(65536) as usize;
-            let (content, truncated) = sftp::read_head(s, arg_str(args, "path")?, max).await?;
+            let path = resolve_ai_path(s, arg_str(args, "path")?, false).await?;
+            let (content, truncated) = sftp::read_head(s, &path, max).await?;
             json!({ "content": content, "truncated": truncated })
         }
         "search_remote_files" => {
@@ -245,7 +281,8 @@ pub async fn execute(ctx: &ToolContext, name: &str, args: &Value) -> AppResult<V
             json!({ "ok": true })
         }
         "create_file" | "write_file" => {
-            let path = arg_str(args, "path")?;
+            let path = resolve_ai_path(s, arg_str(args, "path")?, true).await?;
+            let path = path.as_str();
             let content = args["content"].as_str().unwrap_or("").to_string();
             let create = name == "create_file";
             let req = WriteRequest { path: path.into(), content, expected_sha256: None, force: !create, backup: !create, create_only: create };

@@ -156,15 +156,15 @@ impl ServerSession {
         })
     }
 
-    /// Run `sh -c <script>` with root privileges. Uses passwordless sudo when available and
-    /// falls back to the stored login password via stdin (`sudo -S`), never via argv.
-    /// Whether a password is needed is probed separately (`sudo -n true`) so the password is
-    /// only ever written to a stdin that sudo itself consumes (`-k` forces the prompt).
+    /// Run `sh -c <script>` with root privileges. Uses passwordless sudo when available.
+    /// Otherwise the stored login password is validated by `sudo -S -k -v` (the only reader
+    /// of stdin) and the script runs via `sudo -n` with stdin from /dev/null, so the password
+    /// can never reach the script. The password never appears in argv.
     pub async fn exec_privileged(&self, script: &str, opts: ExecOptions) -> AppResult<ExecOutput> {
         if self.username == "root" {
             return self.exec(&format!("sh -c {}", quote(script)), opts).await;
         }
-        let probe = self.exec("sudo -n true", ExecOptions::timeout(15)).await?;
+        let probe = self.exec("sudo -n sh -c true", ExecOptions::timeout(15)).await?;
         if probe.ok() {
             return self.exec(&format!("sudo -n sh -c {}", quote(script)), opts).await;
         }
@@ -174,7 +174,8 @@ impl ServerSession {
                 let mut stdin = pw.clone().into_bytes();
                 stdin.push(b'\n');
                 let opts = ExecOptions { stdin: Some(stdin), ..opts };
-                let out = self.exec(&format!("sudo -S -k -p '' sh -c {}", quote(script)), opts).await?;
+                let line = format!("sudo -S -k -v -p '' && sudo -n sh -c {} </dev/null", quote(script));
+                let out = self.exec(&line, opts).await?;
                 if out.stderr.contains("incorrect password") || out.stderr.contains("Sorry, try again") {
                     return Err(AppError::AuthFailed("sudo parolası reddedildi".into()));
                 }
