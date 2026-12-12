@@ -2,6 +2,26 @@
 
 DUI, Linux sunucularını SSH üzerinden yöneten bir masaüstü uygulamasıdır. SSH istemcisi, SFTP dosya yöneticisi, uzak kod editörü, terminal, PM2 yöneticisi, sistem izleme, ağ/tünel yönetimi, dağıtım yöneticisi ve ajan tabanlı bir AI asistanı (DUI AI) aynı uygulamada.
 
+## İndir
+
+Son sürüm: **[github.com/mcnkc/dui/releases/latest](https://github.com/mcnkc/dui/releases/latest)**
+
+| Sistem | Dosya |
+| --- | --- |
+| Windows | `DUI_<sürüm>_x64-setup.exe` (önerilen) veya `.msi` |
+| macOS (Intel + Apple Silicon) | `DUI_<sürüm>_universal.dmg` |
+| Linux | `.AppImage`, `.deb` veya `.rpm` |
+
+Kurulumdan sonra DUI yeni sürümleri kendisi bulur ve kurar (Ayarlar → Hakkında). Güncellemeler
+imzalıdır; DUI yalnızca bu projenin anahtarıyla imzalanmış paketleri kurar.
+
+**Windows "Windows kişisel bilgisayarınızı korudu" uyarısı:** Kurulum dosyası ücretli bir kod
+imzalama sertifikasıyla imzalanmadığı için SmartScreen bu uyarıyı gösterir. **Ek bilgi → Yine de
+çalıştır** ile devam edin. Dosyanın bu sayfadan indirildiğinden emin olun.
+
+**macOS "açılamıyor" uyarısı:** Uygulama Apple tarafından onaylanmadığı için ilk açılışta engellenir.
+**Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** ile izin verin.
+
 ## Yığın
 
 - **Masaüstü:** Tauri 2, Rust (tokio, russh, russh-sftp, rusqlite, keyring, reqwest)
@@ -53,18 +73,6 @@ src
 ```
 
 Ayrıntılar ve kurallar: [`docs/FRONTEND_GUIDE.md`](docs/FRONTEND_GUIDE.md), ilerleme: [`PROGRESS.md`](PROGRESS.md).
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
-
-- Committers and reviewers: [mcnkc](https://github.com/mcnkc)
-- Approvers: [mcnkc](https://github.com/mcnkc)
-
-Only release builds produced by this repository's GitHub Actions workflow
-(`.github/workflows/release.yml`) from a tagged commit are submitted for signing. Every release
-must be approved by an approver before it is signed.
 
 ## Privacy policy
 
