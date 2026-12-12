@@ -300,20 +300,37 @@ impl TransferManager {
                 let part = part_name(&job.remote_path, &job.id);
                 // Resume only into the part file this job created: a regular file (lstat,
                 // so never through a symlink) still owned by the uid recorded at creation.
-                let resumable = match (job.transferred > 0, job.part_uid) {
+                let lstat = match (job.transferred > 0, job.part_uid) {
                     (true, Some(uid)) => sftp
                         .symlink_metadata(part.clone())
                         .await
                         .ok()
-                        .filter(|m| m.is_regular() && !m.is_symlink() && m.uid == Some(uid))
-                        .and_then(|m| m.size),
+                        .filter(|m| m.is_regular() && !m.is_symlink() && m.uid == Some(uid)),
                     _ => None,
                 };
-                let offset = resumable.unwrap_or(0).min(job.total);
+                // Open, then fstat the handle: if the entry was swapped between lstat and open
+                // (e.g. for a symlink to another file), owner, size or mtime differ and we
+                // restart with a fresh exclusive part file instead of writing into it.
+                let mut resumed = None;
+                if let Some(l) = lstat.filter(|l| l.size.unwrap_or(0) > 0) {
+                    let f = sftp.open_with_flags(part.clone(), OpenFlags::WRITE).await?;
+                    let fs = f.metadata().await?;
+                    let same = fs.is_regular()
+                        && fs.uid == l.uid
+                        && fs.size == l.size
+                        && fs.mtime == l.mtime;
+                    if same {
+                        resumed = Some((f, l.size.unwrap_or(0).min(job.total)));
+                    } else {
+                        log::warn!("parça dosyası değişmiş, aktarım baştan başlıyor: {part}");
+                        let _ = f.close().await;
+                    }
+                }
+                let offset = resumed.as_ref().map(|r| r.1).unwrap_or(0);
                 let mut done = offset;
                 let mut src = tokio::fs::File::open(&job.local_path).await?;
-                let mut dst = if offset > 0 {
-                    sftp.open_with_flags(part.clone(), OpenFlags::WRITE).await?
+                let mut dst = if let Some((f, _)) = resumed {
+                    f
                 } else {
                     // Fresh start: drop any stale/planted entry (removes a symlink itself,
                     // not its target) and create exclusively, failing if it reappears.
