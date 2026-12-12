@@ -158,23 +158,32 @@ impl ServerSession {
 
     /// Run `sh -c <script>` with root privileges. Uses passwordless sudo when available and
     /// falls back to the stored login password via stdin (`sudo -S`), never via argv.
+    /// Whether a password is needed is probed separately (`sudo -n true`) so the password is
+    /// only ever written to a stdin that sudo itself consumes (`-k` forces the prompt).
     pub async fn exec_privileged(&self, script: &str, opts: ExecOptions) -> AppResult<ExecOutput> {
         if self.username == "root" {
             return self.exec(&format!("sh -c {}", quote(script)), opts).await;
         }
-        let out = self.exec(&format!("sudo -n sh -c {}", quote(script)), opts.clone()).await?;
-        let needs_pw = !out.ok() && (out.stderr.contains("password is required") || out.stderr.contains("a terminal is required"));
+        let probe = self.exec("sudo -n true", ExecOptions::timeout(15)).await?;
+        if probe.ok() {
+            return self.exec(&format!("sudo -n sh -c {}", quote(script)), opts).await;
+        }
+        let needs_pw = probe.stderr.contains("password") || probe.stderr.contains("terminal is required");
         match (&self.sudo_password, needs_pw) {
             (Some(pw), true) => {
                 let mut stdin = pw.clone().into_bytes();
                 stdin.push(b'\n');
                 let opts = ExecOptions { stdin: Some(stdin), ..opts };
-                self.exec(&format!("sudo -S -p '' sh -c {}", quote(script)), opts).await
+                let out = self.exec(&format!("sudo -S -k -p '' sh -c {}", quote(script)), opts).await?;
+                if out.stderr.contains("incorrect password") || out.stderr.contains("Sorry, try again") {
+                    return Err(AppError::AuthFailed("sudo parolası reddedildi".into()));
+                }
+                Ok(out)
             }
             (None, true) => Err(AppError::AuthFailed(
                 "sudo parola istiyor; parolasız sudo yapılandırın veya parola ile kimlik doğrulama kullanın".into(),
             )),
-            _ => Ok(out),
+            _ => Err(AppError::AuthFailed(format!("sudo kullanılamıyor: {}", probe.stderr.trim()))),
         }
     }
 

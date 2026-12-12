@@ -312,7 +312,7 @@ impl TransferManager {
         let mut ids = Vec::new();
         for rp in remote_paths {
             let rp = validate::normalize_remote(rp)?;
-            let name = rp.rsplit('/').next().unwrap_or("dosya").to_string();
+            let name = rp.rsplit('/').next().filter(|n| safe_component(n)).unwrap_or("indirilen").to_string();
             let meta = sftp.metadata(rp.clone()).await?;
             if meta.is_dir() {
                 let mut stack = vec![rp.clone()];
@@ -322,12 +322,20 @@ impl TransferManager {
                         if n == "." || n == ".." {
                             continue;
                         }
+                        // The server controls entry names: never let them escape local_dir.
+                        if !safe_component(&n) {
+                            log::warn!("güvensiz uzak dosya adı atlandı: {n:?}");
+                            continue;
+                        }
                         let full = join(&dir, &n);
                         let m = e.metadata();
                         if m.is_dir() {
                             stack.push(full);
                         } else if m.is_regular() {
                             let rel = full.trim_start_matches(&rp).trim_start_matches('/').to_string();
+                            if !rel.split('/').all(safe_component) {
+                                continue;
+                            }
                             let local = Path::new(local_dir).join(&name).join(rel).to_string_lossy().into_owned();
                             ids.push(self.add_job(server_id, Direction::Download, local, full, m.size.unwrap_or(0)));
                         }
@@ -397,6 +405,15 @@ impl TransferManager {
     }
 }
 
+/// A single path component that cannot traverse or address another root.
+pub fn safe_component(n: &str) -> bool {
+    !n.is_empty()
+        && n != "."
+        && n != ".."
+        && !n.contains(['/', '\\', ':', '\0'])
+        && std::path::Path::new(n).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
 /// Walk a local directory, returning (relative path, size) for every regular file.
 fn walk_local(root: &Path) -> AppResult<Vec<(String, u64)>> {
     let mut out = Vec::new();
@@ -415,4 +432,19 @@ fn walk_local(root: &Path) -> AppResult<Vec<(String, u64)>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_component;
+
+    #[test]
+    fn rejects_traversal_names() {
+        assert!(safe_component("file.txt"));
+        assert!(!safe_component(".."));
+        assert!(!safe_component("a/b"));
+        assert!(!safe_component("..\\x"));
+        assert!(!safe_component("C:evil"));
+        assert!(!safe_component(""));
+    }
 }

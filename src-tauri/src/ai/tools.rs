@@ -95,7 +95,15 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
     Ok(match name {
         "propose_plan" => ro(p("title"), String::new()),
         "list_directory" => ro(format!("{} dizinini listele", p("path")), format!("ls {}", quote(&p("path")))),
-        "read_file" => ro(format!("{} dosyasını oku", p("path")), format!("cat {}", quote(&p("path")))),
+        "read_file" => {
+            let path = validate::normalize_remote(arg_str(args, "path")?)?;
+            let mut plan = ro(format!("{path} dosyasını oku"), format!("cat {}", quote(&path)));
+            if validate::is_sensitive_read(&path) {
+                plan.risk = Risk::Medium;
+                plan.reasons.push("gizli bilgi içerebilir; içerik AI sağlayıcısına gönderilir".into());
+            }
+            plan
+        }
         "search_remote_files" => ro(format!("\"{}\" ara", p("pattern")), format!("{} içinde ara", p("root"))),
         "get_system_info" => ro("Sistem bilgisini al".into(), "uname, /etc/os-release, /proc".into()),
         "get_resource_usage" => ro("Kaynak kullanımını ölç".into(), "/proc/stat, /proc/meminfo, df".into()),
@@ -110,23 +118,30 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
             ToolPlan { title: format!("{path} dizinini oluştur"), preview: format!("mkdir -p {}", quote(path)), risk: Risk::Low, reasons: vec!["dizin oluşturur".into()] }
         }
         "create_file" => {
-            let path = arg_str(args, "path")?;
+            let path = validate::normalize_remote(arg_str(args, "path")?)?;
             let content = args["content"].as_str().unwrap_or("");
+            let (risk, mut reasons) = (Risk::Low, vec!["yeni dosya oluşturur".to_string()]);
+            let risk = if validate::is_sensitive_write(&path) {
+                reasons.push("sistem/kimlik doğrulama açısından hassas konum".into());
+                Risk::High
+            } else {
+                risk
+            };
             ToolPlan {
                 title: format!("{path} dosyasını oluştur"),
                 preview: format!("{path} ({} bayt)\n{}", content.len(), content.chars().take(600).collect::<String>()),
-                risk: Risk::Low,
-                reasons: vec!["yeni dosya oluşturur".into()],
+                risk,
+                reasons,
             }
         }
         "write_file" => {
-            let path = arg_str(args, "path")?;
+            let path = validate::normalize_remote(arg_str(args, "path")?)?;
             let content = args["content"].as_str().unwrap_or("");
             let mut risk = Risk::Medium;
             let mut reasons = vec!["mevcut dosyanın üzerine yazar (yedek alınır)".to_string()];
-            if path.starts_with("/etc/") || path.starts_with("/boot") || path.starts_with("/usr/") {
+            if validate::is_sensitive_write(&path) {
                 risk = Risk::High;
-                reasons.push("sistem yapılandırma dosyası".into());
+                reasons.push("sistem/kimlik doğrulama açısından hassas konum".into());
             }
             ToolPlan { title: format!("{path} dosyasını düzenle"), preview: format!("{path} ({} bayt)\n{}", content.len(), content.chars().take(600).collect::<String>()), risk, reasons }
         }
@@ -324,5 +339,10 @@ mod tests {
         assert_eq!(plan("execute_command", &json!({ "command": "rm -rf /" })).unwrap().risk, Risk::Blocked);
         assert_eq!(plan("write_file", &json!({ "path": "/etc/nginx/nginx.conf", "content": "" })).unwrap().risk, Risk::High);
         assert!(plan("nope", &json!({})).is_err());
+        assert_eq!(plan("create_file", &json!({ "path": "/tmp/../etc/cron.d/x", "content": "" })).unwrap().risk, Risk::High);
+        assert_eq!(plan("create_file", &json!({ "path": "/home/u/.ssh/authorized_keys", "content": "" })).unwrap().risk, Risk::High);
+        assert_eq!(plan("create_file", &json!({ "path": "/var/www/test/x.py", "content": "" })).unwrap().risk, Risk::Low);
+        assert_eq!(plan("read_file", &json!({ "path": "/srv/app/.env" })).unwrap().risk, Risk::Medium);
+        assert_eq!(plan("read_file", &json!({ "path": "/srv/app/main.py" })).unwrap().risk, Risk::ReadOnly);
     }
 }

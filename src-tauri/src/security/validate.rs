@@ -58,6 +58,42 @@ pub fn is_protected_path(p: &str) -> bool {
     PROTECTED.contains(&n.as_str())
 }
 
+/// Paths whose modification can grant persistence or privilege (writes need High risk).
+pub fn is_sensitive_write(p: &str) -> bool {
+    let n = normalize_remote(p).unwrap_or_else(|_| p.to_string());
+    const PREFIXES: &[&str] = &["/etc/", "/boot/", "/usr/", "/root/", "/var/spool/cron/", "/lib/", "/lib64/", "/bin/", "/sbin/", "/opt/"];
+    const NAMES: &[&str] = &[".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", "authorized_keys", "known_hosts", "sudoers"];
+    PREFIXES.iter().any(|x| n.starts_with(x))
+        || n.contains("/.ssh/")
+        || n.contains("/systemd/")
+        || NAMES.iter().any(|x| n.ends_with(&format!("/{x}")))
+        || is_protected_path(&n)
+}
+
+/// Files likely to contain secrets; reading them (and sending to an AI provider) needs approval.
+pub fn is_sensitive_read(p: &str) -> bool {
+    let n = normalize_remote(p).unwrap_or_else(|_| p.to_string()).to_lowercase();
+    let name = n.rsplit('/').next().unwrap_or("");
+    n.contains("/.ssh/")
+        || n.starts_with("/etc/shadow")
+        || n.starts_with("/etc/gshadow")
+        || n.starts_with("/etc/sudoers")
+        || n.contains("/.gnupg/")
+        || n.contains("/.aws/")
+        || n.contains("/.docker/config")
+        || name.starts_with(".env")
+        || name.ends_with(".pem")
+        || name.ends_with(".key")
+        || name.ends_with(".p12")
+        || name.ends_with(".pfx")
+        || name.starts_with("id_rsa")
+        || name.starts_with("id_ed25519")
+        || name.starts_with("id_ecdsa")
+        || name.contains("credential")
+        || name.contains("secret")
+        || matches!(name, ".netrc" | ".pgpass" | ".npmrc" | ".git-credentials" | ".my.cnf" | "wp-config.php")
+}
+
 /// Simple identifier for services, PM2 apps, users etc.
 pub fn identifier(kind: &str, s: &str) -> AppResult<()> {
     if s.is_empty() || s.len() > 128 || !s.chars().all(|c| c.is_ascii_alphanumeric() || "._-@:".contains(c)) {
@@ -94,6 +130,19 @@ mod tests {
         assert!(is_protected_path("/etc/"));
         assert!(is_protected_path("/var/www/.."));
         assert!(!is_protected_path("/var/www/app"));
+    }
+
+    #[test]
+    fn sensitive() {
+        assert!(is_sensitive_write("/etc/../etc/cron.d/x"));
+        assert!(is_sensitive_write("/home/u/.ssh/authorized_keys"));
+        assert!(is_sensitive_write("/home/u/.bashrc"));
+        assert!(is_sensitive_write("/var/www/../../root/x"));
+        assert!(!is_sensitive_write("/var/www/test/x.py"));
+        assert!(is_sensitive_read("/srv/app/.env"));
+        assert!(is_sensitive_read("/etc/shadow"));
+        assert!(is_sensitive_read("/home/u/.ssh/id_ed25519"));
+        assert!(!is_sensitive_read("/var/www/index.html"));
     }
 
     #[test]
