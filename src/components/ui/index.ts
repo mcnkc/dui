@@ -7,3 +7,4 @@ export { Tabs, TabPanel, type TabDef } from "./Tabs";
 export { Spinner, EmptyState, ErrorState, LoadingRows, PageHeader, Meter, RiskBadge } from "./States";
 export { Toaster } from "./Toaster";
 export { ConfirmDialog } from "./ConfirmDialog";
+export { LineChart, timeLabel, type Series } from "./LineChart";
