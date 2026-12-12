@@ -509,7 +509,10 @@ impl AiService {
         }
         // Second opinion from a separate, stateless model call. It can only raise the bar.
         let (review_on, threshold) = self.review_settings();
-        if review_on && decision != Decision::Manual && review::should_review(&call.name) {
+        // app_action is skipped as navigation, except typing into the terminal.
+        let reviewable = review::should_review(&call.name)
+            || (call.name == "app_action" && plan.risk != Risk::ReadOnly);
+        if review_on && decision != Decision::Manual && reviewable {
             view.status = "reviewing".into();
             self.emit(cid, json!({ "type": "step", "step": view }));
             let prompt = review::prompt(
@@ -591,6 +594,9 @@ impl AiService {
                     ev["type"] = json!("uiAction");
                     ev["serverId"] = json!(server_id);
                     self.emit(cid, ev);
+                    if plan.risk != Risk::ReadOnly {
+                        self.audit_ai(server_id, &plan.title, &plan.preview, "done");
+                    }
                     view.status = "done".into();
                     view.result = Some("arayüzde yapıldı".into());
                     json!({ "ok": true })

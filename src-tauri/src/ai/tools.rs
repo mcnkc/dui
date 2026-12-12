@@ -81,8 +81,12 @@ pub fn app_action(args: &Value) -> AppResult<Value> {
         }
         "type_in_terminal" => {
             let cmd = arg_str(args, "command")?;
-            if cmd.contains('\n') || cmd.contains('\r') || cmd.len() > 2000 {
-                return Err(AppError::Validation("komut tek satır olmalı".into()));
+            // No control characters at all (newline, ESC sequences, C1): the text must reach
+            // the terminal as plain typing the user still has to confirm with Enter.
+            if cmd.trim().is_empty() || cmd.len() > 2000 || cmd.chars().any(char::is_control) {
+                return Err(AppError::Validation(
+                    "komut tek satır, kontrol karakteri içermeyen düz metin olmalı".into(),
+                ));
             }
             json!({ "action": action, "command": cmd })
         }
@@ -352,8 +356,18 @@ pub fn plan(name: &str, args: &Value) -> AppResult<ToolPlan> {
                 .filter(|x| !x.is_empty())
                 .collect::<Vec<_>>()
                 .join(" "),
-            risk: Risk::ReadOnly,
-            reasons: vec!["yalnızca DUI arayüzünü değiştirir".into()],
+            // Typing into the user's shell is one Enter away from running, so it is
+            // approved and reviewed like the command it contains.
+            risk: if p("action") == "type_in_terminal" {
+                risk::classify(&p("command")).risk.max(Risk::Medium)
+            } else {
+                Risk::ReadOnly
+            },
+            reasons: if p("action") == "type_in_terminal" {
+                vec!["komutu kullanıcının terminaline yazar (Enter ile çalışır)".into()]
+            } else {
+                vec!["yalnızca DUI arayüzünü değiştirir".into()]
+            },
         },
         "remember_note" => ToolPlan {
             title: "Sunucu notu kaydet".into(),
@@ -873,6 +887,22 @@ mod app_action_tests {
             app_action(&json!({ "action": "type_in_terminal", "command": "python3 merhaba.py" }))
                 .unwrap()["command"],
             "python3 merhaba.py"
+        );
+        assert!(
+            app_action(&json!({ "action": "type_in_terminal", "command": "ls \u{1b}[201~" }))
+                .is_err()
+        );
+        assert!(
+            app_action(&json!({ "action": "type_in_terminal", "command": "ls\u{9b}" })).is_err()
+        );
+        assert!(
+            plan(
+                "app_action",
+                &json!({ "action": "type_in_terminal", "command": "ls" })
+            )
+            .unwrap()
+            .risk
+                >= Risk::Medium
         );
         assert!(app_action(&json!({ "action": "run" })).is_err());
         assert_eq!(

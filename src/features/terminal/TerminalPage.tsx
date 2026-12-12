@@ -61,8 +61,15 @@ export default function TerminalPage() {
 
   useEffect(() => {
     if (!pending) return;
-    if (!activeSession()) {
+    const want = useTermBus.getState().pendingServer;
+    const term = useTerm.getState();
+    const activeServer = term.tabs.find((t) => t.id === term.activeTab)?.serverId;
+    if (!activeSession() || (want && activeServer !== want)) {
       if (!serverId || !connected) return; // wait until a session can be opened
+      if (want && want !== serverId) {
+        useTermBus.getState().setPending(null); // never type into another server's shell
+        return;
+      }
       newTab(serverId);
     }
     insertActive(pending);

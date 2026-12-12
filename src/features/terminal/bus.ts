@@ -6,15 +6,19 @@ import { create } from "zustand";
  */
 interface TermBus {
   pending: string | null;
-  setPending: (cmd: string | null) => void;
+  /** when set, the command may only go into a terminal of this server */
+  pendingServer: string | null;
+  setPending: (cmd: string | null, serverId?: string | null) => void;
 }
 
 export const useTermBus = create<TermBus>((set) => ({
   pending: null,
-  setPending: (pending) => set({ pending }),
+  pendingServer: null,
+  setPending: (pending, serverId = null) => set({ pending, pendingServer: pending ? serverId : null }),
 }));
 
-/** Insert `cmd` (without Enter) into the active terminal; opens one if none exists. */
-export function sendToTerminal(cmd: string) {
-  useTermBus.getState().setPending(cmd);
+/** Insert `cmd` (without Enter) into the active terminal; opens one if none exists. With
+ * `serverId`, a terminal of that server is used (a new tab when the active one is another's). */
+export function sendToTerminal(cmd: string, serverId?: string) {
+  useTermBus.getState().setPending(cmd, serverId ?? null);
 }
