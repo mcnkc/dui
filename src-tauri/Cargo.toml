@@ -40,3 +40,6 @@ tokio-util = "0.7"
 lto = true
 codegen-units = 1
 strip = true
+
+[dev-dependencies]
+rand = { version = "0.10", features = ["thread_rng"] }

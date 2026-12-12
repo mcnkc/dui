@@ -1199,6 +1199,7 @@ dependencies = [
  "keyring",
  "log",
  "once_cell",
+ "rand",
  "regex",
  "reqwest",
  "rusqlite",
