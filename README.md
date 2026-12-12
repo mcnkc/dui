@@ -54,6 +54,34 @@ src
 
 Ayrıntılar ve kurallar: [`docs/FRONTEND_GUIDE.md`](docs/FRONTEND_GUIDE.md), ilerleme: [`PROGRESS.md`](PROGRESS.md).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+- Committers and reviewers: [mcnkc](https://github.com/mcnkc)
+- Approvers: [mcnkc](https://github.com/mcnkc)
+
+Only release builds produced by this repository's GitHub Actions workflow
+(`.github/workflows/release.yml`) from a tagged commit are submitted for signing. Every release
+must be approved by an approver before it is signed.
+
+## Privacy policy
+
+DUI does not collect telemetry and has no server of its own. It connects only to:
+
+- **The SSH servers you add.** Credentials are stored in the operating system's credential store
+  (Windows Credential Manager, macOS Keychain, Secret Service on Linux), never in plain files.
+- **Google Gemini API, only when you use the AI assistant.** Your request and the data the
+  assistant reads from your server (command output, file contents) are sent to Google under
+  [Google's terms](https://ai.google.dev/gemini-api/terms). The AI assistant is off until you add
+  your own API key.
+- **GitHub, to check for updates** (`github.com/mcnkc/dui/releases`). This can be turned off in
+  Settings → About.
+
+All other data (servers, history, audit log, AI notes) stays in a local SQLite database on your
+computer.
+
 ## Lisans
 
 DUI, [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only) ile lisanslanmıştır.
