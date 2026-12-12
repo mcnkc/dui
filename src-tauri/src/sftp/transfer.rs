@@ -25,8 +25,15 @@ const CONCURRENCY: usize = 3;
 const RETRY_DELAYS: [u64; 4] = [2, 5, 10, 20];
 
 /// Temporary name a transfer writes to before the final rename.
-fn part_name(path: &str) -> String {
-    format!("{path}.dui-part")
+/// The job id (a random UUID) makes the name unpredictable, so another user cannot plant
+/// it in a shared directory such as /tmp before the transfer starts.
+fn part_name(path: &str, job_id: &str) -> String {
+    let nonce: String = job_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(12)
+        .collect();
+    format!("{path}.{nonce}.dui-part")
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +68,9 @@ pub struct TransferJob {
     pub error: Option<String>,
     pub bytes_per_sec: u64,
     pub created_at: String,
+    /// Owner uid of the remote part file this job created; resume requires it to match.
+    #[serde(skip)]
+    pub part_uid: Option<u32>,
 }
 
 struct JobCtl {
@@ -135,6 +145,7 @@ impl TransferManager {
             error: None,
             bytes_per_sec: 0,
             created_at: now(),
+            part_uid: None,
         };
         let _ = self.db.with(|c| {
             transfers::insert(
@@ -286,25 +297,37 @@ impl TransferManager {
             Direction::Upload => {
                 // Write to "<name>.dui-part" and rename at the end, so an interrupted upload
                 // never leaves a truncated file under the real name.
-                let part = part_name(&job.remote_path);
-                let offset = if job.transferred > 0 {
-                    sftp.metadata(part.clone())
+                let part = part_name(&job.remote_path, &job.id);
+                // Resume only into the part file this job created: a regular file (lstat,
+                // so never through a symlink) still owned by the uid recorded at creation.
+                let resumable = match (job.transferred > 0, job.part_uid) {
+                    (true, Some(uid)) => sftp
+                        .symlink_metadata(part.clone())
                         .await
                         .ok()
-                        .and_then(|m| m.size)
-                        .unwrap_or(0)
-                        .min(job.total)
-                } else {
-                    0
+                        .filter(|m| m.is_regular() && !m.is_symlink() && m.uid == Some(uid))
+                        .and_then(|m| m.size),
+                    _ => None,
                 };
+                let offset = resumable.unwrap_or(0).min(job.total);
                 let mut done = offset;
                 let mut src = tokio::fs::File::open(&job.local_path).await?;
-                let flags = if offset == 0 {
-                    OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
+                let mut dst = if offset > 0 {
+                    sftp.open_with_flags(part.clone(), OpenFlags::WRITE).await?
                 } else {
-                    OpenFlags::CREATE | OpenFlags::WRITE
+                    // Fresh start: drop any stale/planted entry (removes a symlink itself,
+                    // not its target) and create exclusively, failing if it reappears.
+                    let _ = sftp.remove_file(part.clone()).await;
+                    let f = sftp
+                        .open_with_flags(
+                            part.clone(),
+                            OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
+                        )
+                        .await?;
+                    let uid = sftp.symlink_metadata(part.clone()).await?.uid;
+                    self.update(id, |j| j.part_uid = uid);
+                    f
                 };
-                let mut dst = sftp.open_with_flags(part.clone(), flags).await?;
                 if offset > 0 {
                     src.seek(std::io::SeekFrom::Start(offset)).await?;
                     dst.seek(std::io::SeekFrom::Start(offset)).await?;
@@ -347,7 +370,7 @@ impl TransferManager {
                 if let Some(p) = Path::new(&job.local_path).parent() {
                     tokio::fs::create_dir_all(p).await?;
                 }
-                let part = part_name(&job.local_path);
+                let part = part_name(&job.local_path, &job.id);
                 let offset = if job.transferred > 0 {
                     tokio::fs::metadata(&part)
                         .await
