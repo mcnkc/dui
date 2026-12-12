@@ -9,11 +9,12 @@ import { cn } from "@/lib/cn";
 import { settingsApi } from "@/services/general";
 import { useServers } from "@/stores/servers";
 import type { AiMode, ServerInput, ServerProfile } from "@/types";
+import { serversApi } from "@/services/servers";
+import { ServerStep } from "./ServerStep";
 import {
   AiKeyStep,
   CompleteStep,
   PermissionStep,
-  ServerStep,
   WelcomeStep,
   WorkspaceStep,
   type WorkspacePrefs,
@@ -24,6 +25,8 @@ const STEPS = ["Hoş geldiniz", "Sunucu", "DUI AI", "İzinler", "Çalışma alan
 export interface WizardState {
   server: ServerInput;
   saved: ServerProfile | null;
+  /** Round-trip time measured when the server step connected. */
+  latency?: number | null;
   aiModel: string | null;
   mode: AiMode;
   prefs: WorkspacePrefs;
@@ -47,6 +50,15 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
       .then((s) => {
         const n = Number(s["onboarding.step"] ?? 0);
         if (n > 0 && n < STEPS.length) setStep(n);
+        // Restore the server added before the app was closed, so later steps can use it.
+        if (n > 1)
+          void serversApi
+            .list()
+            .then((list) => {
+              const last = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+              if (last) setSt((p) => (p.saved ? p : { ...p, saved: last }));
+            })
+            .catch(() => undefined);
       })
       .catch(() => undefined);
   }, []);
@@ -76,7 +88,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const update = (p: Partial<WizardState>) => setSt((s) => ({ ...s, ...p }));
   const body = [
     <WelcomeStep key="w" />,
-    <ServerStep key="s" st={st} update={update} />,
+    <ServerStep key="s" st={st} update={update} next={() => goTo(2)} />,
     <AiKeyStep key="a" st={st} update={update} />,
     <PermissionStep key="p" st={st} update={update} />,
     <WorkspaceStep key="ws" st={st} update={update} />,
@@ -110,7 +122,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
             </Button>
           )}
           <span className="flex-1" />
-          {step < STEPS.length - 1 && step > 0 && (
+          {step < STEPS.length - 1 && step > 0 && !(step === 1 && st.saved) && (
             <Button onClick={() => goTo(step + 1)} className="text-t3">
               Bu adımı atla
             </Button>
@@ -120,7 +132,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
               Kurulumu atla
             </Button>
           )}
-          {step < STEPS.length - 1 ? (
+          {step === 1 && !st.saved ? null : step < STEPS.length - 1 ? (
             <Button variant="primary" onClick={() => goTo(step + 1)}>
               Devam <ArrowRight />
             </Button>

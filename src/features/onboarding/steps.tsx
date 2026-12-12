@@ -1,7 +1,6 @@
 import {
   CheckCircle2,
   CircleDashed,
-  FolderInput,
   FolderTree,
   KeyRound,
   ShieldCheck,
@@ -10,20 +9,14 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Select, Switch } from "@/components/ui";
-import {
-  ImportList,
-  ServerFields,
-  applyImport,
-  loadSshConfig,
-  testServer,
-} from "@/features/servers/ServerFormDialog";
+
 import { connectWithVerification } from "@/features/servers/useConnect";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/ipc";
 import { aiApi } from "@/services/ai";
 import { serversApi } from "@/services/servers";
 import { toast } from "@/stores/toast";
-import type { AiMode, ImportedHost } from "@/types";
+import type { AiMode } from "@/types";
 import type { WizardState } from "./OnboardingWizard";
 
 type StepProps = { st: WizardState; update: (p: Partial<WizardState>) => void };
@@ -57,88 +50,6 @@ export function WelcomeStep() {
           </div>
         </div>
       ))}
-    </>
-  );
-}
-
-export function ServerStep({ st, update }: StepProps) {
-  const [testing, setTesting] = useState(false);
-  const [latency, setLatency] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [imports, setImports] = useState<ImportedHost[] | null>(null);
-  const test = async () => {
-    setTesting(true);
-    try {
-      setLatency(await testServer(st.server, st.saved?.id));
-    } catch (e) {
-      setLatency(null);
-      toast.err("Bağlantı testi başarısız", errorMessage(e));
-    } finally {
-      setTesting(false);
-    }
-  };
-  const save = async () => {
-    setSaving(true);
-    try {
-      const saved = st.saved
-        ? await serversApi.update(st.saved.id, st.server)
-        : await serversApi.create(st.server);
-      update({ saved });
-      toast.ok("Sunucu kaydedildi", saved.name);
-    } catch (e) {
-      toast.err("Kaydedilemedi", errorMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <>
-      <h1 className="title">İlk sunucunuzu ekleyin</h1>
-      <p className="sub mb-3">
-        Parola veya özel anahtar kullanabilirsiniz. Ana makine parmak izi ilk bağlantıda size gösterilir.
-      </p>
-      {!st.saved && (
-        <div className="mb-4">
-          <Button icon={<FolderInput />} onClick={async () => setImports(await loadSshConfig())}>
-            SSH config'den al
-          </Button>
-        </div>
-      )}
-      {imports && (
-        <ImportList
-          hosts={imports}
-          onPick={(h) => {
-            update({ server: applyImport(st.server, h) });
-            setLatency(null);
-            setImports(null);
-          }}
-        />
-      )}
-      <ServerFields
-        value={st.server}
-        onChange={(server) => {
-          update({ server });
-          setLatency(null);
-        }}
-        editing={st.saved}
-      />
-      <div className="btns">
-        <Button
-          onClick={test}
-          loading={testing}
-          icon={latency != null ? <CheckCircle2 className="text-ok" /> : undefined}
-        >
-          {latency != null ? `Bağlantı başarılı · ${latency} ms` : "Bağlantıyı test et"}
-        </Button>
-        <Button
-          variant="primary"
-          onClick={save}
-          loading={saving}
-          disabled={!st.server.name || !st.server.host}
-        >
-          {st.saved ? "Güncelle" : "Kaydet"}
-        </Button>
-      </div>
     </>
   );
 }
@@ -266,7 +177,11 @@ export function WorkspaceStep({ st, update }: StepProps) {
 }
 
 export function CompleteStep({ st }: { st: WizardState }) {
-  const [state, setState] = useState<"idle" | "busy" | "ok" | "fail">("idle");
+  // The server step already connected once; show that instead of asking again.
+  const [state, setState] = useState<"idle" | "busy" | "ok" | "fail">(
+    st.saved && st.latency != null ? "ok" : "idle",
+  );
+
   const connect = async () => {
     if (!st.saved) return;
     setState("busy");
