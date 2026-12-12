@@ -9,18 +9,17 @@ Son sürüm: **[github.com/mcnkc/dui/releases/latest](https://github.com/mcnkc/d
 | Sistem | Dosya |
 | --- | --- |
 | Windows | `DUI_<sürüm>_x64-setup.exe` (önerilen) veya `.msi` |
-| macOS (Intel + Apple Silicon) | `DUI_<sürüm>_universal.dmg` |
+| macOS | Hazır paket yok: [kendiniz derleyin](docs/BUILD_MACOS.md) |
 | Linux | `.AppImage`, `.deb` veya `.rpm` |
 
-Kurulumdan sonra DUI yeni sürümleri kendisi bulur ve kurar (Ayarlar → Hakkında). Güncellemeler
+Kurulumdan sonra DUI yeni sürümleri kendisi bulur ve kurar (Ayarlar → Hakkında; Windows ve Linux). Güncellemeler
 imzalıdır; DUI yalnızca bu projenin anahtarıyla imzalanmış paketleri kurar.
 
 **Windows "Windows kişisel bilgisayarınızı korudu" uyarısı:** Kurulum dosyası ücretli bir kod
 imzalama sertifikasıyla imzalanmadığı için SmartScreen bu uyarıyı gösterir. **Ek bilgi → Yine de
 çalıştır** ile devam edin. Dosyanın bu sayfadan indirildiğinden emin olun.
 
-**macOS "açılamıyor" uyarısı:** Uygulama Apple tarafından onaylanmadığı için ilk açılışta engellenir.
-**Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** ile izin verin.
+**macOS:** Hazır paket yayınlanmıyor; derleme adımları [docs/BUILD_MACOS.md](docs/BUILD_MACOS.md) içinde.
 
 ## Yığın
 

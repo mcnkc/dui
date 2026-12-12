@@ -1,10 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { Download, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Switch } from "@/components/ui";
 import { errorMessage, inTauri } from "@/lib/ipc";
-import { settingsApi } from "@/services/general";
+import { appApi, settingsApi } from "@/services/general";
 import { confirm } from "@/stores/confirm";
 import { toast } from "@/stores/toast";
 import { SettingRow } from "./Section";
@@ -22,6 +23,7 @@ type State =
 export function UpdateRows() {
   const { get, set } = useSettings();
   const [st, setSt] = useState<State>({ kind: "idle" });
+  const { data: info } = useQuery({ queryKey: ["app-info"], queryFn: appApi.info, enabled: inTauri });
 
   const run = async () => {
     setSt({ kind: "checking" });
@@ -73,6 +75,17 @@ export function UpdateRows() {
     }
   })();
 
+  // No macOS packages are published: macOS users build each version themselves.
+  if (info?.platform === "macos")
+    return (
+      <SettingRow
+        label="Güncellemeler"
+        hint="macOS için hazır paket yayınlanmıyor. Yeni sürümü kaynak koddan derleyin: github.com/mcnkc/dui → docs/BUILD_MACOS.md"
+      >
+        <span className="text-[12px] text-t3">Elle</span>
+      </SettingRow>
+    );
+
   return (
     <>
       <SettingRow label="Güncellemeler" hint={status || "GitHub sürümlerinden imzalı güncellemeler"}>
@@ -108,6 +121,7 @@ export function StartupUpdateCheck() {
     if (!inTauri) return;
     const t = window.setTimeout(async () => {
       try {
+        if ((await appApi.info()).platform === "macos") return;
         const s = await settingsApi.all();
         if (s["app.autoUpdateCheck"] === false) return;
         const u = await check();
